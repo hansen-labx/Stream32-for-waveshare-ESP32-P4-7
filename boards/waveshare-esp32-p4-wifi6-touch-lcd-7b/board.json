@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "waveshare-esp32-p4-wifi6-touch-lcd-7b",
+  "name": "Waveshare ESP32-P4-WIFI6 Touch LCD 7B",
+  "vendor": "Waveshare",
+  "hardwareRevision": "1.0",
+  "chip": "ESP32-P4",
+  "protocolVersion": 1,
+  "minimumDesktopVersion": "1.10.0",
+  "preferredFlashBaud": 921600,
+  "postFlashReset": "automatic",
+  "usbFilters": [
+    { "usbVendorId": 6790, "usbProductId": 21971 },
+    { "usbVendorId": 12346, "usbProductId": 4097 }
+  ],
+  "deck": {
+    "maxRows": 10,
+    "maxCols": 10,
+    "maxKeys": 40,
+    "maxPages": 8
+  },
+  "firmware": {
+    "version": "0.1.0",
+    "projectPath": "firmware",
+    "imageName": "waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin",
+    "offset": 0
+  },
+  "capabilities": [
+    "display",
+    "brightness",
+    "touch",
+    "usb-uart-bridge",
+    "usb-cdc"
+  ],
+  "recoveryInstructions": [
+    "Flash over the USB-C port labeled USB TO UART (CH343 bridge, COM6 on this machine).",
+    "For fast deck sync, also connect the USB 2.0 OTG port and pick 'Stream32 Waveshare 7B' in the desktop app.",
+    "Hold BOOT while reconnecting USB, then release BOOT, to enter download mode.",
+    "If 921600 baud is unstable, the desktop retries once at 460800 baud.",
+    "Leave Full erase off to preserve saved decks; enable it only for destructive troubleshooting.",
+    "The desktop resets the board automatically after a successful flash. If it does not reconnect, press RESET or reconnect power."
+  ]
+}
