@@ -230,13 +230,22 @@ python -m esptool --chip esp32p4 --port COM6 --baud 921600 write_flash 0x0 out.b
 
 为此新增 `boards/tools/make-local-catalog.js`，可从 `board.json` 与编译产物生成一份 released 格式的本地 `catalog-v1.json`（含正确的镜像大小与 SHA-256）。
 
-桌面端仅在**源码运行模式**（未打包）下接受环境变量覆盖。`boards/dist/` 下已提供一键启动脚本 `启动Stream32.cmd`，双击即可，它会自动：
+桌面端仅在**源码运行模式**（未打包）下接受环境变量覆盖。仓库根目录提供一键启动脚本 `启动Stream32.cmd`，双击即可，它会自动：
 
 1. 在 8000 端口起本地 catalog 服务
 2. 设置 `STREAM32_BOARD_CATALOG_URL` / `STREAM32_BOARD_ASSET_BASE_URL`
 3. 启动 Electron 桌面端
 
-手动启动等价于：
+### 首次安装
+
+```powershell
+cd desktop
+pnpm install
+node node_modules\electron\install.js     # 下载 Electron 运行时（被忽略构建脚本跳过）
+node tools\hoist-electron-deps.js         # 补齐 Electron 主进程需要的传递依赖
+```
+
+### 手动启动（等价于脚本）
 
 ```powershell
 # 终端 1：暴露 boards/dist/
@@ -250,10 +259,19 @@ $env:STREAM32_BOARD_ASSET_BASE_URL = 'http://127.0.0.1:8000/'
 .\node_modules\electron\dist\electron.exe .
 ```
 
+### 桌面端在这台机器上踩过的四个坑
+
+桌面端能跑起来比固件更费周折，四个问题都定位到根因，记录备查：
+
+| 现象 | 根因 | 处理 |
+| --- | --- | --- |
+| 无窗口，退出码 `0x80000003` | **Electron 43 要求 Windows 10 22H2（build 19045+）**，本机是 LTSC 2021 / 21H2 / build 19044，Chromium 直接访问冲突崩溃 | 降到 **Electron 28.3.3**（升至 28 才有，且仍自带 `net.fetch`，源码无需改动） |
+| `Cannot read properties of undefined (reading 'getVersion')` | 环境里存在 `ELECTRON_RUN_AS_NODE=1`，Electron 以 Node 模式运行 | 启动前清空该变量（脚本已处理） |
+| `Error: Cannot find module 'fs-extra'` | `electron-updater` 的传递依赖在 pnpm 符号链接结构下，Electron 主进程按传统规则 `require()` 找不到 | `desktop/.npmrc` 设 `node-linker=hoisted`，并用 `tools/hoist-electron-deps.js` 把 `.pnpm` 里的包提升到顶层 |
+| 静默退出、无任何输出 | 桌面工程位于含中文的路径 | **工程必须放在纯 ASCII 路径**（如 `D:\s32build\desk`），与固件构建的中文路径限制同源 |
+
 > [!NOTE]
-> 两个容易踩的准备步骤：
-> - 依赖用 `pnpm install` 后，还需单独跑一次 `node node_modules/electron/install.js` 下载 Electron 运行时二进制（默认被忽略构建脚本跳过）；
-> - 若环境里存在 `ELECTRON_RUN_AS_NODE=1`，Electron 会以 Node 模式启动、报 `Cannot read properties of undefined (reading 'getVersion')` 且没有窗口，启动前必须清空该变量（启动脚本已处理）。
+> 前三个坑的判别要点：先看退出码。`0x80000003` 是 Electron/Chromium 层面的崩溃（平台或环境问题），不是你的代码报错；能弹出标题为 `Error` 的窗口则说明已经进入 JS，去看 stderr 的具体报错。
 
 ## 文档
 

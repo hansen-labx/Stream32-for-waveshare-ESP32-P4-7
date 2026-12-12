@@ -7,7 +7,11 @@ REM    1. Start a local catalog server on port 8000
 REM    2. Set the two catalog override variables
 REM    3. Launch the Electron desktop app
 REM
-REM  (Kept ASCII-only on purpose: .cmd files are read as the OEM
+REM  NOTE: the desktop project must live on an ASCII-only path.
+REM  Electron fails to start when its app directory contains
+REM  non-ASCII characters, so this script refuses to run from one.
+REM
+REM  (ASCII-only on purpose: .cmd files are read with the OEM
 REM   code page, so non-ASCII comments corrupt the batch file.)
 REM ============================================================
 setlocal
@@ -20,9 +24,16 @@ REM Some environments set this, which makes Electron run as Node and
 REM fail with "Cannot read properties of undefined (reading 'getVersion')".
 set "ELECTRON_RUN_AS_NODE="
 
+REM Electron 43 requires Windows 10 22H2 (build 19045+). This project pins
+REM Electron 28 so it also runs on LTSC 2021 / 21H2 (build 19044).
 if not exist "%ELECTRON_EXE%" (
   echo [ERROR] Electron not found: %ELECTRON_EXE%
-  echo Run the dependency install in the desktop directory first.
+  echo.
+  echo Install it first:
+  echo     cd desktop
+  echo     pnpm install
+  echo     node node_modules\electron\install.js
+  echo     node tools\hoist-electron-deps.js
   pause
   exit /b 1
 )
@@ -40,7 +51,7 @@ cd /d "%DESKTOP_DIR%"
 start "" "%ELECTRON_EXE%" .
 
 echo.
-echo Started. The app may sit in the system tray - check the tray icon.
+echo Started. If no window appears, check the system tray icon.
 echo Closing this window does NOT stop the app; quit it from the tray.
 timeout /t 5 /nobreak >nul
 endlocal
