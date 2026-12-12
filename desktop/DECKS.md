@@ -293,7 +293,8 @@ downloaded list is shown and marked as stale.
 
 Sharing your own deck is a pull request rather than an in-app upload, which is
 why there are no accounts and no captcha: identity and review come from GitHub.
-**Share your deck** opens [the guide](../decks/README.md).
+The community deck catalog is not included in this trimmed repository; see the
+upstream project for the publishing guide.
 
 One thing worth reviewing before installing someone else's deck: a **Launch app
 / command** key carries a command line that runs with your privileges. It is

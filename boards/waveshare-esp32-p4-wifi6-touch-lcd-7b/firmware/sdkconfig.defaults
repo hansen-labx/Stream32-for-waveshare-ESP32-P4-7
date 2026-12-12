@@ -19,7 +19,8 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
 # UART0 (GPIO37/38 via CH343 USB bridge, COM6) carries the Stream32 JSON
 # protocol, so no console may share it. The native USB 2.0 CDC link is the
 # fast deck sync path and is enabled below.
-CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
 
 # USB 2.0 high-speed PHY -> CDC-ACM deck link.
 CONFIG_TINYUSB_CDC_ENABLED=y

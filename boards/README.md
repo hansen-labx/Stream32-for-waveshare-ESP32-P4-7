@@ -14,8 +14,7 @@ catalog last with the final file sizes and SHA-256 hashes.
 ## Supported hardware
 
 Looking to buy a board? See [Buying a display](./BUYING.md) for purchase links
-and the exact model and revision to choose. For a first-time setup walkthrough,
-see the [Getting started guide](../docs/GETTING_STARTED.md).
+and the exact model and revision to choose.
 
 Waveshare `ESP32-S3-Touch-LCD-4` (profiles
 `waveshare-esp32-s3-touch-lcd-4-v3` and `waveshare-esp32-s3-touch-lcd-4-v4`):
@@ -29,9 +28,6 @@ Waveshare `ESP32-S3-Touch-LCD-4` (profiles
 - The panel is square, so all four orientations give the same grid and the
   same key size. Mount it whichever way the desk wants and set the rotation
   from the Devices page; the board keeps the answer.
-- An optional
-  [power-button bypass](../docs/WAVESHARE_V3_POWER_BUTTON_BYPASS.md) for
-  automatic startup, verified on Rev 3.0
 
 Waveshare `ESP32-S3-Touch-LCD-4.3B` (profile
 `waveshare-esp32-s3-touch-lcd-4-3b`):

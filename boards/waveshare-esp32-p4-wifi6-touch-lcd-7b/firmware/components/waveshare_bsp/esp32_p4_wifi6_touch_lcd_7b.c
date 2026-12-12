@@ -35,6 +35,10 @@ static const char *TAG = "ESP32_P4_EV";
 static lv_indev_t *disp_indev = NULL;
 /* Stream32 adapter needs the panel handle for invert/color control. */
 static esp_lcd_panel_handle_t s_disp_panel = NULL;
+/* Software rotation is the only orientation control this video-mode DSI
+   panel offers, so remember the display and its current angle. */
+static lv_display_t *s_disp = NULL;
+static uint16_t s_rotation = 180;
 #endif // (BSP_CONFIG_NO_GRAPHIC_LIB == 0)
 
 sdmmc_card_t *bsp_sdcard = NULL; // Global uSD card handler
@@ -521,8 +525,11 @@ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t
         .flags = {
             .swap_xy = 0,
             .mirror_x = 1,
-            /* Keep touch aligned with the display's mirror_y=false fix. */
-            .mirror_y = 0,
+            /* Keep the vendor's raw touch mapping. LVGL rotates input
+               coordinates itself to follow lv_display_set_rotation(), so the
+               glass lands on the right tile once the software rotation below
+               turns the picture upright. */
+            .mirror_y = 1,
         },
     };
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
@@ -568,9 +575,7 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
         .rotation = {
             .swap_xy = false,
             .mirror_x = true,
-            /* Waveshare 7B panel orientation fix: mirror_y=false so the
-               picture is upright. X stays mirrored (left/right already correct). */
-            .mirror_y = false,
+            .mirror_y = true,
         },
 #if LVGL_VERSION_MAJOR >= 9
 #if CONFIG_BSP_LCD_COLOR_FORMAT_RGB888
@@ -608,17 +613,12 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
 
     lv_display_t *disp = lvgl_port_add_disp_dsi(&disp_cfg, &dpi_cfg);
 
-    /* esp_lvgl_port skips applying rotation.mirror_* whenever sw_rotate is
-       enabled (see lvgl_port_disp_rotation_update), which this BSP sets. The
-       display therefore stayed at the driver's default orientation while the
-       touch flags in bsp_touch_new did take effect. Apply the panel mirror
-       here, straight on the LCD, so picture and glass agree. */
+    /* Orientation cannot be applied here: setting it now would touch LVGL
+       objects without the port lock and deadlock against the LVGL task that
+       lvgl_port_init() already started. bsp_display_start_with_config()
+       applies s_rotation under the lock once the display is fully up. */
     if (disp != NULL) {
-        esp_lcd_panel_mirror(
-            lcd_panels.panel,
-            disp_cfg.rotation.mirror_x,
-            disp_cfg.rotation.mirror_y
-        );
+        s_disp = disp;
     }
 
     return disp;
@@ -670,6 +670,13 @@ lv_display_t *bsp_display_start_with_config(const bsp_display_cfg_t *cfg)
 
     BSP_NULL_CHECK(disp_indev = bsp_display_indev_init(disp), NULL);
 
+    /* Apply the initial software rotation now that the whole display stack
+       (panel, buffers, touch) exists, taking the LVGL lock the port expects. */
+    if (bsp_display_lock(0)) {
+        lv_display_set_rotation(disp, s_rotation);
+        bsp_display_unlock();
+    }
+
     return disp;
 }
 
@@ -686,6 +693,62 @@ void bsp_display_rotate(lv_display_t *disp, lv_disp_rotation_t rotation)
 esp_lcd_panel_handle_t bsp_display_get_panel(void)
 {
     return s_disp_panel;
+}
+
+/* Software rotation is the only orientation this video-mode DSI panel
+   supports, so the angle lives in LVGL. lv_display_set_rotation() also
+   rotates touch coordinates (see indev_pointer_proc), which keeps the glass
+   aligned with the picture without touching the GT911 flags. */
+esp_err_t bsp_display_apply_rotation(uint16_t degrees)
+{
+    if (s_disp == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (degrees % 90 != 0 || degrees > 270) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    lv_display_rotation_t rotation = LV_DISPLAY_ROTATION_0;
+
+    switch (degrees) {
+    case 90:
+        rotation = LV_DISPLAY_ROTATION_90;
+        break;
+    case 180:
+        rotation = LV_DISPLAY_ROTATION_180;
+        break;
+    case 270:
+        rotation = LV_DISPLAY_ROTATION_270;
+        break;
+    default:
+        rotation = LV_DISPLAY_ROTATION_0;
+        break;
+    }
+
+    lv_display_set_rotation(s_disp, rotation);
+    s_rotation = degrees;
+    return ESP_OK;
+}
+
+uint16_t bsp_display_current_rotation(void)
+{
+    return s_rotation;
+}
+
+esp_err_t bsp_display_set_rotation_locked(uint16_t degrees)
+{
+    if (s_disp == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (!bsp_display_lock(1000)) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    const esp_err_t error = bsp_display_apply_rotation(degrees);
+    bsp_display_unlock();
+    return error;
 }
 
 bool bsp_display_lock(uint32_t timeout_ms)

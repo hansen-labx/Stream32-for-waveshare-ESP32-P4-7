@@ -35,10 +35,6 @@ to get running.
   - It is the **4-inch** `ESP32-S3-Touch-LCD-4`. The similarly named **4.3-inch
     4.3B** is a different device with its own profile; the
     4-inch firmware will not work on it.
-- **Optional automatic power-on:** The
-  [Rev 3 power-button bypass](../docs/WAVESHARE_V3_POWER_BUTTON_BYPASS.md)
-  documents a board-level modification for installations that should start
-  without pressing the power button. It has only been verified on **Rev 3.0**.
 
 The separate Waveshare `ESP32-S3-Touch-LCD-4.3B` source profile targets its
 800x480 direct-RGB panel and supports up to 40 keys per page. Display, touch,
@@ -103,12 +99,7 @@ dual-connector board has been confirmed working on the Stream32 profile.
   port; the CrowPanel uses the port labeled **UART0**. A second data cable for
   the CrowPanel's **USB 2.0** port is optional but recommended.
 - Nothing else is required to get started. Enclosures and stands are optional and
-  up to you. Printable designs for the CrowPanel 10.1" (case and stand) and a
-  case that fits both Waveshare revisions live in
-  [`hardware/`](../hardware/README.md).
+  up to you.
 
 Prices and availability change often and are intentionally not listed here.
 Check the product page for current details.
-
-Ready to set one up? Continue with the
-[Getting started guide](../docs/GETTING_STARTED.md).
