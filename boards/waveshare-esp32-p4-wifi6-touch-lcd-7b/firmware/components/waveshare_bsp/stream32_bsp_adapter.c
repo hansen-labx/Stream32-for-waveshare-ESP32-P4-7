@@ -77,11 +77,9 @@ bool bsp_display_invert(void)
     return s_invert;
 }
 
-/* Rotation is done by LVGL in software: the EK79007 runs in DSI video mode,
-   where MADCTL mirroring does not change the scanned-out picture. LVGL also
-   rotates touch input, so glass and picture stay aligned at every angle.
-   The locked variant takes the LVGL port mutex, because lv_display_set_rotation
-   must never run against a live LVGL task without it. */
+/* Orientation is fixed in hardware via the panel's MADCTL register, matched
+   by the GT911 mirror flags. LVGL software rotation is not offered: its flush
+   path needs an extra full-size buffer and blanked this board's panel. */
 extern esp_err_t bsp_display_set_rotation_locked(uint16_t degrees);
 extern uint16_t bsp_display_current_rotation(void);
 

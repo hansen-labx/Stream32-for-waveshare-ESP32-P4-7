@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://raw.githubusercontent.com/FadyFaheem/Stream32/main/assets/logo.png" alt="Stream32 logo" width="260">
 
-  <h1>Stream32 · 微雪 ESP32-P4 7 寸版</h1>
+  <h1>Stream32 for waveshare ESP32-P4 7</h1>
 
   <p>源自 Stream32 的板级改造版本，为微雪 ESP32-P4-WIFI6-Touch-LCD-7B 增加支持。</p>
 
