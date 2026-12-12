@@ -64,11 +64,13 @@ const { configureSerialAccess } = require('./serial');
 const {
   getCompanionSettings,
   getDisplaySettings,
+  getLanguage,
   getSettingsPath,
   getUpdateSettings,
   readSettings,
   setCompanionSettings,
   setDisplaySettings,
+  setLanguage,
   setUpdateSettings,
 } = require('./settings');
 const { runStatusCommand, runStatusJsonCommand } = require('./status-command');
@@ -361,6 +363,22 @@ function registerIpcHandlers() {
 
     return setDisplaySettings(settings);
   });
+  // Interface language lives in settings.json so it survives restarts and is
+  // readable by the renderer before it paints (no flash of English).
+  ipcMain.handle('language:get', (event) => {
+    if (event.sender !== mainWindow?.webContents) {
+      throw new TypeError('Language request is invalid.');
+    }
+
+    return getLanguage();
+  });
+  ipcMain.handle('language:set', (event, language) => {
+    if (event.sender !== mainWindow?.webContents) {
+      throw new TypeError('Language request is invalid.');
+    }
+
+    return setLanguage(language);
+  });
   ipcMain.handle('updater:check', () => updaterController?.checkForUpdates());
   ipcMain.handle('updater:install', installUpdate);
   ipcMain.handle('updater:get-settings', () => ({
@@ -449,7 +467,13 @@ function registerIpcHandlers() {
     const { entry, profile } = await deckCatalogService.download(id);
     return {
       entry,
-      device: addImportedProfile(deviceId, profile, getDecksPath()),
+      device: addImportedProfile(deviceId, profile, getDecksPath(), {
+        // Accept decks authored for other boards: the grid limits match
+        // (<=10x10, <=40 keys, <=8 pages), and a page keeps only the keys it
+        // defines, so a smaller deck fills its own tiles and leaves the rest
+        // of this board's grid empty.
+        acceptForeignBoard: true,
+      }),
     };
   });
   ipcMain.handle('community:share-guide', (event) => {

@@ -23,6 +23,7 @@
 #include "esp_lcd_ek79007.h"
 
 #include "bsp/esp32_p4_wifi6_touch_lcd_7b.h"
+#include "bsp/cjk_fonts.h"
 #include "bsp/display.h"
 #include "bsp/touch.h"
 #include "esp_lcd_touch_gt911.h"
@@ -38,7 +39,6 @@ static esp_lcd_panel_handle_t s_disp_panel = NULL;
 /* Software rotation is the only orientation control this video-mode DSI
    panel offers, so remember the display and its current angle. */
 static lv_display_t *s_disp = NULL;
-static uint16_t s_rotation = 180;
 #endif // (BSP_CONFIG_NO_GRAPHIC_LIB == 0)
 
 sdmmc_card_t *bsp_sdcard = NULL; // Global uSD card handler
@@ -678,6 +678,24 @@ lv_display_t *bsp_display_start_with_config(const bsp_display_cfg_t *cfg)
     if (backlight != ESP_OK) {
         ESP_LOGE(TAG, "Could not turn the backlight on: %s",
                  esp_err_to_name(backlight));
+    }
+
+    /* Swap the default theme's font for one that has CJK glyphs, otherwise
+       every Chinese label renders as boxes: LVGL's Montserrat fonts only
+       carry Latin. lv_theme_default_init() may be called again; passing a
+       different font rebuilds all theme styles, so this needs no change in
+       the shared deck component. Colours and dark mode match what
+       lv_display_create() used, so only the font actually changes.
+       Done under the LVGL lock because the LVGL task is already running. */
+    if (bsp_display_lock(0)) {
+        lv_theme_default_init(
+            disp,
+            lv_palette_main(LV_PALETTE_BLUE),
+            lv_palette_main(LV_PALETTE_RED),
+            LV_THEME_DEFAULT_DARK,
+            &font_sc_20
+        );
+        bsp_display_unlock();
     }
 
     /* Rotate the picture 180 degrees. The panel ignores MADCTL in DSI video

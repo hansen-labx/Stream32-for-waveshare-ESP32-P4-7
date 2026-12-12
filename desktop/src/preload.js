@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('stream32', {
   listAudioApps: () => ipcRenderer.invoke('audio:apps'),
   getCompanionSettings: () => ipcRenderer.invoke('companion:settings'),
   getDisplaySettings: () => ipcRenderer.invoke('display-settings:get'),
+  getLanguage: () => ipcRenderer.invoke('language:get'),
   getFocusSnapshot: () => ipcRenderer.invoke('focus:snapshot'),
   getFocusStatus: () => ipcRenderer.invoke('focus:status'),
   getUpdateSettings: () => ipcRenderer.invoke('updater:get-settings'),
@@ -164,6 +165,7 @@ contextBridge.exposeInMainWorld('stream32', {
   setAutoStart: (enabled) => ipcRenderer.invoke('autostart:set', enabled),
   setDisplaySettings: (settings) =>
     ipcRenderer.invoke('display-settings:set', settings),
+  setLanguage: (language) => ipcRenderer.invoke('language:set', language),
   setUpdateSettings: (settings) =>
     ipcRenderer.invoke('updater:set-settings', settings),
   updatePlugin: (pluginId) =>

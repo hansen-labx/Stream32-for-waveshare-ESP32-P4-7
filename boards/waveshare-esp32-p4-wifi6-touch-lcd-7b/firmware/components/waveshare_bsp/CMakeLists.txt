@@ -13,8 +13,9 @@ endif()
 
 idf_component_register(
     SRCS "esp32_p4_wifi6_touch_lcd_7b.c" "stream32_bsp_adapter.c"
+         "fonts/font_sc_20.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "priv_include"
     REQUIRES ${REQ} fatfs
-    PRIV_REQUIRES ${PRIV_REQ} esp_lcd spiffs esp_psram esp_driver_ledc
+    PRIV_REQUIRES ${PRIV_REQ} esp_lcd spiffs esp_psram esp_driver_ledc lvgl
 )

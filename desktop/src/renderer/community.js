@@ -143,12 +143,8 @@ class CommunityController {
     }
 
     if (entry.boardId && entry.boardId !== this.devices[deviceId]?.boardId) {
-      this.setStatus(
-        `This deck requires ${entry.board || entry.boardId}. ` +
-        'Select a matching device or choose a deck made for your board.',
-        'error',
-      );
-      return;
+      // Allowed on purpose: see install-button note. The profile's board id is
+      // rewritten to the selected device when it is stored.
     }
 
     this.busy = true;
@@ -206,18 +202,23 @@ class CommunityController {
       const install = this.document.createElement('button');
       install.type = 'button';
       install.className = 'button button-secondary';
-      const incompatible = Boolean(selectedDevice && entry.boardId &&
+      const otherBoard = Boolean(selectedDevice && entry.boardId &&
         entry.boardId !== selectedDevice.boardId);
-      install.textContent = incompatible ? 'Different board' : 'Install';
-      install.disabled = this.busy || this.deviceSelect.disabled || incompatible;
+      install.textContent = 'Install';
+      // Deck layouts are portable across boards in this port: the grid limits
+      // match (<=10x10, <=40 keys, <=8 pages) and a deck keeps only the keys
+      // it defines, filling its own tiles and leaving the rest of the grid
+      // empty. So a deck authored for another board is installable; only a
+      // missing device blocks it.
+      install.disabled = this.busy || this.deviceSelect.disabled;
 
-      if (incompatible) {
-        const requirement = this.document.createElement('p');
-        requirement.className = 'helper';
-        requirement.textContent =
-          `Requires ${entry.board || entry.boardId}. ` +
-          'Select a matching device or choose a deck made for your board.';
-        card.append(requirement);
+      if (otherBoard) {
+        const note = this.document.createElement('p');
+        note.className = 'helper';
+        note.textContent =
+          `Made for ${entry.board || entry.boardId}. ` +
+          'It will install with only the keys it defines.';
+        card.append(note);
       }
       install.addEventListener('click', () => {
         this.install(entry);

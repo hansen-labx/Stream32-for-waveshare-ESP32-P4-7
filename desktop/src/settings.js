@@ -191,16 +191,42 @@ function setUpdateSettings(value, settingsPath = getSettingsPath()) {
   return getUpdateSettings(settingsPath);
 }
 
+// Interface language. Stored here rather than in localStorage because the app
+// runs from a file:// URL, where localStorage is not reliably persisted.
+const DEFAULT_LANGUAGE = 'zh-Hans';
+const SUPPORTED_LANGUAGES = ['en', 'zh-Hans'];
+
+function getLanguage(settingsPath = getSettingsPath()) {
+  const settings = readSettings(settingsPath);
+
+  return SUPPORTED_LANGUAGES.includes(settings.language)
+    ? settings.language
+    : DEFAULT_LANGUAGE;
+}
+
+function setLanguage(language, settingsPath = getSettingsPath()) {
+  if (!SUPPORTED_LANGUAGES.includes(language)) {
+    throw new TypeError('Unsupported language.');
+  }
+
+  updateSettings({ language }, settingsPath);
+  return language;
+}
+
 module.exports = {
   DEFAULT_COMPANION_SETTINGS,
   DEFAULT_DISPLAY_SETTINGS,
+  DEFAULT_LANGUAGE,
+  SUPPORTED_LANGUAGES,
   getCompanionSettings,
   getDisplaySettings,
+  getLanguage,
   getSettingsPath,
   getUpdateSettings,
   readSettings,
   setCompanionSettings,
   setDisplaySettings,
+  setLanguage,
   setUpdateSettings,
   updateSettings,
   validateSettings,

@@ -2408,3 +2408,40 @@ progress::-webkit-progress-value {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── 多语言：侧边栏底部的语言选择 ───────────────────────────── */
+.i18n-field {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 1.25rem;
+}
+
+.i18n-caption {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.i18n-select {
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  cursor: pointer;
+  color: var(--ink);
+  border: 1px solid rgba(145, 166, 181, 0.28);
+  border-radius: 10px;
+  background: rgba(20, 33, 41, 0.9);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.i18n-select:hover {
+  border-color: rgba(255, 173, 34, 0.45);
+}
+
+.i18n-select:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}

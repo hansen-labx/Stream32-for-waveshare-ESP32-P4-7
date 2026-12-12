@@ -1,6 +1,22 @@
 # Name,   Type, SubType, Offset,   Size, Flags
-# 32 MB flash: app, then nvs past the app (so a raw offset-0 image write does
-# not erase settings), then the deck pool to the end of flash.
-factory,  app,  factory, 0x10000,  0x400000,
-nvs,      data, nvs,     0x410000, 64K,
-deck,     data, 0x40,    0x420000, 0xBE0000,
+# 32 MB flash, table covers the whole chip so future features have room.
+#
+# app is large because the firmware embeds a full CJK font: the complete
+# Unicode CJK basic block (20992 glyphs) at 20px/4bpp compresses to ~18.5 MB,
+# which does not fit the old 4 MB app partition.
+#
+# Only one font size is embedded. Each additional size costs another 15-28 MB,
+# so with 32 MB of flash there is room for exactly one.
+#
+# nvs sits past the app deliberately: published firmware is one raw image
+# written from offset 0, so every byte below the end of the app partition is
+# rewritten by an update, gaps included as 0xFF. At the default 0x9000 the
+# stored display settings were erased by each flash.
+#
+#   0x00010000  app   21 MB   (font dominates)
+#   0x01510000  nvs   64 KB
+#   0x01520000  deck  10.9 MB (layouts + artwork)
+#   ends at 0x2000000 = 32 MB
+factory,  app,  factory, 0x10000,   0x1500000,
+nvs,      data, nvs,     0x1510000, 64K,
+deck,     data, 0x40,    0x1520000, 0xAE0000,

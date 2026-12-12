@@ -7,15 +7,15 @@
 //   - MutationObserver 监听后续动态插入的节点，覆盖 JS 生成的文案
 //   - 未知文案原样保留，因此升级上游时不会因为找不到翻译而崩
 //
-// 新增语言只需在同目录 locales/ 下加一个语言包并在此处注册。
+// 语言选择存在 settings.json（走主进程 IPC），而不是 localStorage：
+// 应用从 file:// 加载，localStorage 在部分情况下不持久。
 
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'stream32.lang';
   const FALLBACK = 'en';
 
-  // 已注册的语言包：文件名 => 显示名
+  // 已注册的语言包：key 与 settings.json 里保存的值一致
   const LANGUAGES = {
     en: { label: 'English', dictionary: null },
     'zh-Hans': { label: '简体中文', dictionary: null },
@@ -28,6 +28,9 @@
   let dictionary = null;
   let observer = null;
   let translating = false;
+  // 原文缓存：切回英文时用它还原，避免重新加载页面
+  const originalText = new WeakMap();
+  const originalAttributes = new WeakMap();
 
   function normalize(text) {
     // 折叠空白：HTML 里的换行缩进不该影响匹配
@@ -51,45 +54,60 @@
   }
 
   function translateTextNode(node) {
-    const original = node.nodeValue;
+    const current = node.nodeValue;
 
-    if (!original) {
+    if (!current) {
       return;
     }
 
-    // 保留原有的首尾空白，只替换中间的文字
-    const leading = /^\s*/.exec(original)[0];
-    const trailing = /\s*$/.exec(original)[0];
-    const translated = lookup(original);
-
-    if (translated === null) {
-      return;
+    if (!originalText.has(node)) {
+      // 首次遇到：记下英文原文
+      originalText.set(node, current);
     }
 
-    const next = leading + translated + trailing;
+    const source = originalText.get(node);
+    const leading = /^\s*/.exec(source)[0];
+    const trailing = /\s*$/.exec(source)[0];
+    const translated = lookup(source);
+    const next =
+      translated === null ? source : leading + translated + trailing;
 
-    if (next !== original) {
+    if (next !== current) {
       node.nodeValue = next;
     }
   }
 
   function translateAttributes(element) {
     for (const attribute of TRANSLATABLE_ATTRIBUTES) {
-      const value = element.getAttribute(attribute);
+      const current = element.getAttribute(attribute);
 
-      if (value === null) {
+      if (current === null) {
         continue;
       }
 
-      const translated = lookup(value);
+      let cache = originalAttributes.get(element);
 
-      if (translated !== null) {
+      if (cache === undefined) {
+        cache = {};
+        originalAttributes.set(element, cache);
+      }
+
+      if (cache[attribute] === undefined) {
+        cache[attribute] = current;
+      }
+
+      const source = cache[attribute];
+      const translated = lookup(source);
+
+      if (translated !== null && translated !== current) {
         element.setAttribute(attribute, translated);
+      } else if (translated === null && current !== source) {
+        element.setAttribute(attribute, source);
       }
     }
   }
 
-  function translateSubtree(root) {
+  function walk(root) {
     if (root.nodeType === Node.TEXT_NODE) {
       translateTextNode(root);
       return;
@@ -99,7 +117,6 @@
       return;
     }
 
-    // 不翻译脚本/样式/可编辑区域，也不碰用户输入的内容
     const tag = root.tagName;
 
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') {
@@ -142,8 +159,9 @@
       node = walker.nextNode();
     }
 
-    // 子元素上的属性也要处理
-    for (const element of root.querySelectorAll('[placeholder],[title],[aria-label]')) {
+    for (const element of root.querySelectorAll(
+      '[placeholder],[title],[aria-label]',
+    )) {
       translateAttributes(element);
     }
   }
@@ -164,10 +182,12 @@
       try {
         for (const mutation of mutations) {
           if (mutation.type === 'characterData') {
+            // 上游 JS 改写过的文本：丢掉旧原文缓存，重新采样
+            originalText.delete(mutation.target);
             translateTextNode(mutation.target);
           } else if (mutation.type === 'childList') {
             for (const added of mutation.addedNodes) {
-              translateSubtree(added);
+              walk(added);
             }
           }
         }
@@ -183,88 +203,19 @@
     });
   }
 
-  function applyLanguage(language) {
-    const entry = LANGUAGES[language];
-
-    if (entry === undefined) {
-      return;
-    }
-
+  function setTranslated(language) {
     currentLanguage = language;
-    dictionary = entry.dictionary;
-
-    document.documentElement.lang = language === 'zh-Hans' ? 'zh-Hans' : 'en';
-
-    if (dictionary === null) {
-      // 没有词典（英文）时无法把已翻译的内容还原，
-      // 所以切换语言后统一重载页面，保证状态干净。
-      if (language !== FALLBACK) {
-        return;
-      }
-    }
+    dictionary = LANGUAGES[language] ? LANGUAGES[language].dictionary : null;
+    document.documentElement.lang = language;
 
     translating = true;
 
     try {
-      translateSubtree(document.body);
+      walk(document.body);
     } finally {
       translating = false;
     }
 
-    updateSwitcher();
-  }
-
-  function detectLanguage() {
-    const stored = localStorage.getItem(STORAGE_KEY);
-
-    if (stored !== null && LANGUAGES[stored] !== undefined) {
-      return stored;
-    }
-
-    // 跟随系统语言
-    const preferred = (navigator.language || '').toLowerCase();
-
-    if (preferred.startsWith('zh')) {
-      return 'zh-Hans';
-    }
-
-    return FALLBACK;
-  }
-
-  function switchLanguage(language) {
-    // 从译文切回英文需要还原原文，直接重载最稳
-    localStorage.setItem(STORAGE_KEY, language);
-    window.location.reload();
-  }
-
-  let switcher = null;
-
-  function updateSwitcher() {
-    if (switcher === null) {
-      return;
-    }
-
-    const next = currentLanguage === 'zh-Hans' ? 'en' : 'zh-Hans';
-    switcher.textContent = next === 'en' ? 'EN' : '中文';
-    switcher.title =
-      next === 'en' ? 'Switch to English' : '切换到简体中文';
-  }
-
-  function installSwitcher() {
-    const nav = document.querySelector('.side-nav');
-
-    if (nav === null) {
-      return;
-    }
-
-    switcher = document.createElement('button');
-    switcher.type = 'button';
-    switcher.className = 'nav-item i18n-switcher';
-    switcher.addEventListener('click', () => {
-      switchLanguage(currentLanguage === 'zh-Hans' ? 'en' : 'zh-Hans');
-    });
-
-    nav.append(switcher);
     updateSwitcher();
   }
 
@@ -273,27 +224,108 @@
     const registry = window.__stream32Locales || {};
     const entry = registry[language];
 
-    if (entry !== undefined) {
+    if (entry !== undefined && LANGUAGES[language] !== undefined) {
       LANGUAGES[language].dictionary = entry;
     }
   }
 
+  let switcher = null;
+  let captionElement = null;
+
+  function updateSwitcher() {
+    if (switcher === null) {
+      return;
+    }
+
+    switcher.value = currentLanguage;
+
+    if (captionElement !== null) {
+      // 这个标签由本脚本创建，不在词典里，按当前语言直接给词
+      captionElement.textContent =
+        currentLanguage === 'zh-Hans' ? '语言' : 'Language';
+    }
+  }
+
+  function buildSwitcher() {
+    const nav = document.querySelector('.side-nav');
+
+    if (nav === null) {
+      return;
+    }
+
+    // 紧跟在导航按钮下方，与主视图区分离；不放进 .sidebar 的顶层，
+    // 因为 .sidebar 是 space-between 三段布局，插进去会挤乱状态条位置。
+    const field = document.createElement('label');
+    field.className = 'i18n-field';
+
+    const caption = document.createElement('span');
+    caption.className = 'i18n-caption';
+    captionElement = caption;
+
+    switcher = document.createElement('select');
+    switcher.className = 'i18n-select';
+    switcher.setAttribute('aria-label', '语言');
+
+    for (const [code, entry] of Object.entries(LANGUAGES)) {
+      const option = document.createElement('option');
+      option.value = code;
+      option.textContent = entry.label;
+      switcher.append(option);
+    }
+
+    switcher.addEventListener('change', async () => {
+      const chosen = switcher.value;
+
+      // 立即应用，再落盘；落盘失败也不回滚界面，只记日志
+      setTranslated(chosen);
+
+      try {
+        await window.stream32?.setLanguage?.(chosen);
+      } catch (error) {
+        console.error('Could not persist language', error);
+      }
+    });
+
+    field.append(caption, switcher);
+    nav.after(field);
+    updateSwitcher();
+  }
+
+  async function init() {
+    // 先把语言包挂进注册表
+    for (const language of Object.keys(LANGUAGES)) {
+      loadDictionary(language);
+    }
+
+    let language = null;
+
+    try {
+      language = await window.stream32?.getLanguage?.();
+    } catch (error) {
+      console.error('Could not read language', error);
+    }
+
+    if (typeof language !== 'string' || LANGUAGES[language] === undefined) {
+      // 没有保存过：跟随系统语言
+      const preferred = (navigator.language || '').toLowerCase();
+      language = preferred.startsWith('zh') ? 'zh-Hans' : FALLBACK;
+    }
+
+    setTranslated(language);
+    buildSwitcher();
+    startObserver();
+  }
+
   window.__stream32I18n = {
-    applyLanguage,
-    switchLanguage,
     get language() {
       return currentLanguage;
     },
+    set: setTranslated,
   };
 
-  // 语言包脚本先于本文件加载；此处把词典挂进注册表
-  for (const language of Object.keys(LANGUAGES)) {
-    loadDictionary(language);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
   }
-
-  const initial = detectLanguage();
-
-  applyLanguage(initial);
-  installSwitcher();
-  startObserver();
 })();

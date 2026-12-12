@@ -1,0 +1,3 @@
+# 生成的中文字体是二进制性质的大文件（18.5 MB），标记为 binary 避免
+# git diff / merge 尝试逐行处理它。
+boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/firmware/components/waveshare_bsp/fonts/*.c -diff -merge

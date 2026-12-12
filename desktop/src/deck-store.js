@@ -707,7 +707,7 @@ function applyProfileOperation(deviceId, operation, decksPath) {
   return device;
 }
 
-function addImportedProfile(deviceId, profile, decksPath) {
+function addImportedProfile(deviceId, profile, decksPath, options = {}) {
   const registry = readDecks(decksPath);
   const device = requireDevice(registry, deviceId);
 
@@ -717,7 +717,15 @@ function addImportedProfile(deviceId, profile, decksPath) {
 
   const imported = validateProfile(profile);
 
-  if (imported.boardId !== device.boardId) {
+  // Shared decks are validated against the board they were authored on. This
+  // port accepts decks made for other boards: the grid limits are the same
+  // (<=10x10, <=40 keys, <=8 pages), and a page simply keeps the keys it
+  // defines, so a deck built for a smaller grid fills the tiles it needs and
+  // leaves the rest of this board's grid empty. Only the board id has to be
+  // rewritten so the profile belongs to the selected device.
+  const remapBoard = options.acceptForeignBoard === true;
+
+  if (imported.boardId !== device.boardId && !remapBoard) {
     throw new TypeError(
       `Imported profile is for a different board (${imported.boardId}); ` +
       `the selected device uses ${device.boardId}. ` +
@@ -727,7 +735,15 @@ function addImportedProfile(deviceId, profile, decksPath) {
 
   const name = uniqueProfileName(device, imported.name);
   const profileId = uniqueProfileId(device, name);
-  device.profiles[profileId] = { ...imported, name };
+  device.profiles[profileId] = {
+    ...imported,
+    boardId: device.boardId,
+    // The key pixel size is cached per grid shape and re-learned from the
+    // board's layout-ack. A foreign deck cached it from other hardware, so
+    // drop it and let this board report its own.
+    keyPx: remapBoard ? {} : imported.keyPx,
+    name,
+  };
   device.activeProfileId = profileId;
   delete device[PRESERVED_DEVICE_FIELDS]?.activeProfileId;
   writeRegistry(registry, decksPath);
