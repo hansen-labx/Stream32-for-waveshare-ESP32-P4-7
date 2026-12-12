@@ -1,0 +1,172 @@
+name: Release
+
+# One release carries both halves of the product:
+#   - desktop installers, built natively on each OS
+#   - board firmware images, built with ESP-IDF and merged to flash at 0x0
+#
+# trigger: pushing a tag like "v1.15.0"
+# This mirrors the upstream project's layout so users get one download page.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, e.g. v1.15.0"
+        required: true
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate-version:
+    name: Validate release version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # The tag drives electron-updater: it compares the running app version
+      # against the release tag, so they must agree exactly.
+      - name: Match package version to tag
+        working-directory: desktop
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          node -e "
+            const version = require('./package.json').version;
+            const expected = 'v' + version;
+            if (process.env.TAG !== expected) {
+              console.error('Tag ' + process.env.TAG + ' must match desktop version ' + expected);
+              process.exit(1);
+            }
+          "
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+  desktop:
+    name: Desktop (${{ matrix.platform }})
+    needs: validate-version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            os: windows-latest
+            target: win
+          - platform: macOS
+            os: macos-latest
+            target: mac
+          - platform: Linux
+            os: ubuntu-latest
+            target: linux
+
+    defaults:
+      run:
+        working-directory: desktop
+
+    env:
+      # The builds are unsigned; skip the certificate hunt so the packager
+      # does not fail looking for one.
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      # npm (not pnpm) on purpose: it produces the flat node_modules that
+      # Electron's main process needs to require() transitive dependencies
+      # such as fs-extra.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build release artifacts
+        run: npm run dist -- --${{ matrix.target }} --x64 --publish never
+
+      - name: Stage release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.target }}
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/latest*.yml
+            desktop/dist/*.blockmap
+
+  firmware:
+    name: Firmware (${{ matrix.id }})
+    needs: validate-version
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: waveshare-esp32-p4-wifi6-touch-lcd-7b
+            path: boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/firmware
+            target: esp32p4
+            # Matches the version pinned in sdkconfig/main component manifest.
+            idf: v5.5.6
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build and merge firmware
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ matrix.idf }}
+          target: ${{ matrix.target }}
+          path: ${{ matrix.path }}
+          # Runs with cwd = <path>, so ../../tools is boards/tools.
+          command: bash ../../tools/build-firmware.sh
+
+      - name: Stage firmware image
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.id }}
+          compression-level: 0
+          if-no-files-found: error
+          path: boards/dist/*.bin
+
+  release:
+    name: Publish GitHub release
+    needs:
+      - desktop
+      - firmware
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "{desktop-*,firmware-*}"
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          fail_on_unmatched_files: false
+          files: release-assets/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.event.inputs.tag || github.ref_name, '-') }}

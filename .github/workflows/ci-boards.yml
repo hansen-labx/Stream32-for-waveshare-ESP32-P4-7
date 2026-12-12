@@ -77,7 +77,9 @@ jobs:
       - name: Build and merge firmware
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: v5.4.4
+          # Must be >= 5.5: ESP32-P4 rev v3.x boot-loops on 5.4 with
+          # CHIP_LP_WDT_RESET. See the board README.
+          esp_idf_version: v5.5.6
           target: ${{ matrix.target }}
           path: ${{ matrix.path }}
           command: bash ../../tools/build-firmware.sh

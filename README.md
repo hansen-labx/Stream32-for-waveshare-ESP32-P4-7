@@ -28,7 +28,34 @@
 
 > [!NOTE]
 > 本改造已在实机跑通：编译、启动、屏幕显示（含全量汉字）、触摸输入、布局下发与按键回报均验证通过。
-> 桌面端已中文化（运行时翻译层），社区 deck 已改为跨板可装。桌面端默认的板卡目录里没有这块板，需要本地 catalog（见下文）。
+> 桌面端已中文化（运行时翻译层）并重做了界面，社区 deck 已改为跨板可装。
+> **每个 Release 同时提供三平台 App 安装包与本板固件镜像**，见下方[下载与安装](#下载与安装普通用户看这里)。
+
+## 故障判别（刷完黑屏先看这里）
+
+刷完固件后屏幕不亮，绝大多数是下面四种之一，按这个顺序查：
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| 完全黑屏，触摸有反应 | **背光没点亮**（LEDC duty 初始为 0） | 通常按一下 RESET 即可；本仓库固件已修此问题，若仍出现说明刷的是旧镜像 |
+| 完全黑屏，触摸无反应 | 固件没跑起来 | 用串口工具连 COM6（115200）看启动日志。若反复出现 `CHIP_LP_WDT_RESET`，是 **IDF 版本不对**（必须 ≥5.5） |
+| 有画面但上下颠倒 | 屏幕方向 | 本仓库固件已用 LVGL + PPA 旋转修正；旧镜像需要重刷 |
+| App 能连上但屏幕没反应 | 布局没同步 | 在 App 里随便改一个按键触发同步，或点「重新连接 Stream32 屏幕」 |
+
+排查串口用的最小命令：
+
+```bash
+python -m serial.tools.miniterm COM6 115200
+```
+
+正常启动日志长这样：
+
+```
+I (927) ESP32_P4_EV: Display initialized
+I (931) LVGL: Setting PPA context for SW rotation
+I (945) ESP32_P4_EV: Setting LCD backlight: 100%
+I (959) main_task: Returned from app_main()
+```
 
 ## 与上游的差异一览
 
@@ -41,13 +68,92 @@
 | Flash 利用 | 16 MB / 32 MB | **32 MB 全部用上** |
 | Electron | 43 | 28（兼容 Windows 10 LTSC 2021） |
 
-## 快速开始
+## 下载与安装（普通用户看这里）
+
+到 [Releases](https://github.com/hansen-labx/Stream32-for-waveshare-ESP32-P4-7/releases/latest) 下载两个东西：**一个对应你系统的 App**，和**一个板子固件**。
+
+### 第一步：下载对应系统的 App
+
+| 你的系统 | 下载这个文件 |
+| --- | --- |
+| Windows | `Stream32 Waveshare P4 7-x.x.x-x64-Setup.exe`（安装版）<br>或 `...-x64-Portable.exe`（免安装，双击即用） |
+| macOS | `Stream32 Waveshare P4 7-x.x.x-x64.dmg` |
+| Linux | `...-x86_64.AppImage`（`chmod +x` 后直接运行）<br>或 `...-amd64.deb`（`sudo dpkg -i` 安装） |
+
+装好后先别急着打开 App，先把板子固件刷进去。
+
+### 第二步：下载并刷写板子固件
+
+在同一个 Release 页面下载固件：
+
+```
+waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin
+```
+
+用 **USB 数据线**（不是只能充电的线）连接板子上标着 **USB TO UART** 的 Type-C 口，然后二选一：
+
+**方式 A：用 App 刷（推荐）**
+
+打开 App → 左侧 **刷写板卡** → 选 `ESP32-P4-WIFI6-Touch-LCD-7B` → 勾选「我已确认板卡丝印与以下一致」→ **刷写 Stream32 固件**。
+
+**方式 B：用命令行刷**
+
+```bash
+pip install esptool
+esptool.py --chip esp32p4 --port COM6 --baud 921600 write_flash 0x0 waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin
+```
+
+> [!IMPORTANT]
+> 镜像从 **`0x0`** 整片写入，**不要**只写 `0x10000`。这个镜像是合并镜像（bootloader + 分区表 + 应用），偏移写错板子起不来。
+>
+> 刷完屏幕应亮起并显示 Stream32 界面。若黑屏：先按一下板上 **RESET**；仍不亮则断电重连（详见下方「故障判别」）。
+
+### 第三步：配置你的按键
+
+1. 打开 App，左侧 **设备**，连接 `Stream32 Waveshare 7B`（USB 高速口，同步图标快得多）或 `COM6`
+2. 左侧 **按键面板**，点 `+ 页面` 加页，点网格空格加键
+3. 右侧编辑器里给按键绑动作：启动程序、发快捷键、输入文本、打开网址、多步动作……
+4. 改完自动保存并同步，板子屏幕立刻变
+
+界面语言在左下角「语言」下拉框切换（English / 简体中文）。
+
+## 从源码构建（开发者看这里）
+
+### 固件
 
 1. **准备环境。** 安装 **ESP-IDF 5.5.x**（本项目用 5.5.6 验证），IDF 5.4.x 无法在这块板上启动。
 2. **编译固件。** 进入 `boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/firmware` 执行 `idf.py build`。
 3. **烧录。** 通过标着 **USB TO UART** 的 Type-C 口（CH343 桥）烧录，本项目实测为 `COM6`。
-4. **启动桌面端。** 双击仓库根目录的 `启动Stream32.cmd`，它会自动准备运行目录、起本地 catalog 服务并拉起 App。
-5. **建 deck。** 在 App 里连上板子，编排页面与按键。
+
+### 桌面端
+
+```powershell
+cd desktop
+npm ci
+npm start
+```
+
+打包安装包：
+
+```powershell
+cd desktop
+npm run dist -- --win --x64
+```
+
+## 发布新版本
+
+推一个形如 `v1.15.0` 的 tag 即可，`.github/workflows/release.yml` 会：
+
+1. 校验 tag 与 `desktop/package.json` 的 version 一致（electron-updater 靠这个判断版本）
+2. 在 Windows / macOS / Linux 三个平台各构建一份 App
+3. 用 ESP-IDF 编译板子固件并合并成单一镜像
+4. 把全部产物发布到同一个 Release
+
+```bash
+# 改完版本号后
+git tag v1.16.0
+git push github v1.16.0
+```
 
 ## 支持的硬件
 
