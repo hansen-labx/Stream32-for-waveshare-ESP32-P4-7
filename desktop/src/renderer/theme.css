@@ -1,0 +1,433 @@
+/* ============================================================================
+ * Stream32 for waveshare ESP32-P4 7 —— 视觉升级层
+ *
+ * 只覆盖观感，不改布局结构与交互逻辑：本文件在 styles.css 之后加载，用同名
+ * 选择器提高层叠权重（或用 :where 保持同一权重后置覆盖）的方式重绘配色、
+ * 圆角、阴影、导航与按钮质感。上游 styles.css 升级时，这一层通常无需改动；
+ * 若某个组件被上游重排，仅需同步这里对应的几条规则。
+ *
+ * 只覆盖 CSS 变量能改的（配色/间距令牌）就只改变量，需要更多质感的地方
+ * 才写具体选择器，避免与上游大面积冲突。
+ * ========================================================================== */
+
+/* ── 1. 设计令牌 ───────────────────────────────────────────────────────────
+ * 从「琥珀色单点强调 + 深灰蓝」升级为「青绿主色 + 中性石墨」：
+ * 主色更冷静、与深色底对比更清晰，长时间看盘不刺眼。
+ * 语义色同时提高一档明度，保证在深底上的可读性（WCAG AA）。 */
+:root {
+  --accent: #37d6a8;
+  --accent-strong: #6ce9c4;
+  --background: #0a0f13;
+  --surface: #111a20;
+  --surface-strong: #17242c;
+  --line: #263b47;
+  --ink: #eef5f7;
+  --muted: #93a9b7;
+  --success: #5fd39b;
+  --warning: #f2c14e;
+  --error: #ff7a72;
+
+  /* 本层新增令牌 */
+  --radius-card: 20px;
+  --radius-control: 10px;
+  --shadow-card: 0 20px 60px rgba(0, 0, 0, 0.28);
+  --shadow-lift: 0 8px 24px rgba(0, 0, 0, 0.32);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 38%, transparent);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+/* ── 2. 页面底纹 ───────────────────────────────────────────────────────────
+ * 原底纹是琥珀斜线，与新的青绿主色不搭；换成极淡的径向光 + 细网格，
+ * 只提供层次感，不与前景争注意力。 */
+body {
+  background:
+    radial-gradient(
+      900px 520px at 12% -6%,
+      color-mix(in srgb, var(--accent) 9%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      760px 460px at 96% 2%,
+      rgba(90, 140, 190, 0.07),
+      transparent 60%
+    ),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0,
+      transparent 31px,
+      rgba(147, 169, 183, 0.018) 31px,
+      rgba(147, 169, 183, 0.018) 32px
+    ),
+    var(--background);
+}
+
+/* ── 3. 侧边栏 ─────────────────────────────────────────────────────────────
+ * 去掉旋转菱形装饰（在新配色下显得花），换成品牌字标 + 细描边卡片感，
+ * 导航项改为「左侧竖条 + 淡底」，比整块高亮更轻。 */
+.sidebar {
+  padding: 1.9rem 1.35rem;
+  border-right: 1px solid var(--line);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 7%, transparent),
+      transparent 42%
+    ),
+    linear-gradient(160deg, #101a20 0, #0b141a 52%, #091015 100%);
+}
+
+.brand {
+  display: flex;
+  min-height: 0;
+  margin-bottom: 1.7rem;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.7rem;
+  place-items: initial;
+}
+
+/* 去掉上游的两层旋转描边 */
+.brand::before,
+.brand::after {
+  display: none;
+}
+
+.brand-grid {
+  display: grid;
+  width: 2.35rem;
+  height: 2.35rem;
+  place-items: center;
+  color: #04211a;
+  border-radius: 11px;
+  background: linear-gradient(150deg, var(--accent-strong), var(--accent));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 28%, transparent);
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* 品牌字标：用伪元素补文字，避免改 HTML */
+.sidebar .brand::after {
+  display: block;
+  position: static;
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  content: "Stream32";
+  color: var(--ink);
+  border: 0;
+  background: none;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  transform: none;
+}
+
+.side-nav {
+  gap: 0.28rem;
+}
+
+.nav-item {
+  position: relative;
+  padding: 0.66rem 0.85rem 0.66rem 1rem;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition:
+    color 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+/* 左侧竖条指示器：未选中时收缩为 0，避免静止状态下多出一条线 */
+.nav-item::before {
+  position: absolute;
+  top: 50%;
+  left: 0.28rem;
+  width: 3px;
+  height: 0;
+  content: "";
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translateY(-50%);
+  transition: height 200ms cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+
+.nav-item:hover {
+  color: var(--ink);
+  background: rgba(147, 169, 183, 0.08);
+}
+
+.nav-item[data-active="true"] {
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+
+.nav-item[data-active="true"]::before {
+  height: 1.15rem;
+}
+
+.nav-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* 语言选择器与新导航同一语汇 */
+.i18n-field {
+  gap: 0.45rem;
+  margin-top: 1.35rem;
+  padding-top: 1.05rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+
+.i18n-caption {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.i18n-select {
+  padding: 0.55rem 0.7rem;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-strong);
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.i18n-select:hover {
+  border-color: var(--accent-line);
+}
+
+.i18n-select:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ── 4. 卡片 ───────────────────────────────────────────────────────────────
+ * 圆角放大、描边减淡、阴影加深，边缘加一条极淡高光提升「浮起」感。 */
+.card {
+  position: relative;
+  padding: 1.35rem 1.4rem;
+  border: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
+  border-radius: var(--radius-card);
+  background: linear-gradient(
+    168deg,
+    color-mix(in srgb, var(--ink) 4%, var(--surface)),
+    var(--surface) 46%
+  );
+  box-shadow: var(--shadow-card);
+}
+
+.card::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  content: "";
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--ink) 16%, transparent),
+    transparent
+  );
+  pointer-events: none;
+}
+
+.card-summary h2 {
+  letter-spacing: -0.01em;
+}
+
+/* ── 5. 按钮 ───────────────────────────────────────────────────────────────
+ * 主按钮改渐变 + 内高光（更像实体按键），次级按钮用描边而非实底。 */
+.button {
+  border-radius: var(--radius-control);
+  font-size: 0.79rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 120ms ease,
+    box-shadow 160ms ease;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.button-primary {
+  color: #04211a;
+  border-color: transparent;
+  background: linear-gradient(160deg, var(--accent-strong), var(--accent));
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.28) inset,
+    0 8px 22px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.button-primary:hover:not(:disabled) {
+  background: linear-gradient(160deg, #8bf0d3, var(--accent-strong));
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.34) inset,
+    0 10px 26px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.button-secondary {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--line) 96%, transparent);
+  background: var(--surface-strong);
+}
+
+.button-secondary:hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface-strong));
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.button-quiet {
+  color: var(--muted);
+}
+
+.button-quiet:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+/* ── 6. 表单控件统一 ─────────────────────────────────────────────────────── */
+input[type="text"],
+input[type="number"],
+input[type="search"],
+select,
+textarea {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--ink) 3%, var(--surface));
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="search"]:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent-line);
+  box-shadow: var(--focus-ring);
+}
+
+/* ── 7. 刷写确认框 ─────────────────────────────────────────────────────────
+ * 上游用琥珀/红色实底，与新主色不谐调。改为描边 + 极淡底，并把内文块
+ * 撑成正常的行内排版——原样式下 <strong> 与前后文字会挤在同一行不换行。 */
+.confirmation {
+  padding: 0.95rem 1.05rem;
+  color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  line-height: 1.62;
+}
+
+.confirmation > span {
+  display: block;
+  min-width: 0;
+  /* 上游把标签设成弹性行，长句会被压成一行；这里放开换行。 */
+  flex: 1 1 auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.confirmation strong {
+  display: inline;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.confirmation input {
+  margin-top: 0.22rem;
+}
+
+.confirmation.full-erase {
+  border-color: color-mix(in srgb, var(--error) 34%, transparent);
+  background: color-mix(in srgb, var(--error) 7%, transparent);
+}
+
+/* ── 8. 社区卡片：悬停抬起，与新主色呼应 ─────────────────────────────── */
+.community-card {
+  border-radius: 16px;
+  transition:
+    transform 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.community-card:hover {
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow-lift);
+  transform: translateY(-2px);
+}
+
+/* ── 9. 滚动条 ─────────────────────────────────────────────────────────────
+ * 深底上的默认滚动条很突兀，收窄并跟随主色。 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent) 32%, transparent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 48%, transparent);
+  background-clip: content-box;
+}
+
+/* ── 10. 尊重减少动效偏好 ──────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .nav-item,
+  .nav-item::before,
+  .button,
+  .community-card,
+  .i18n-select {
+    transition: none;
+  }
+
+  .community-card:hover {
+    transform: none;
+  }
+}

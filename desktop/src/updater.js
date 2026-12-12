@@ -2,14 +2,14 @@ const { app, net } = require('electron');
 const { autoUpdater } = require('electron-updater');
 
 const { getUpdateSettings } = require('./settings');
+const { RELEASES_API_URL } = require('./repo');
 const { listPullRequestChannels, resolveChannel } = require('./update-channel');
 
 const DEVELOPMENT_STATUS = {
   message: 'Updates are checked in packaged builds.',
   state: 'development',
 };
-const RELEASES_URL =
-  'https://api.github.com/repos/FadyFaheem/Stream32/releases?per_page=30';
+const RELEASES_URL = RELEASES_API_URL;
 const RELEASES_TIMEOUT_MS = 15_000;
 
 function createUpdater({ onDownloaded, onEvent = () => {}, sendStatus }) {

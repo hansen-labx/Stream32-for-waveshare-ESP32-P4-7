@@ -11,13 +11,11 @@ const {
 } = require('node:fs/promises');
 const path = require('node:path');
 const { isVersionAtLeast, parseVersion } = require('./semver');
+const { RELEASES_BASE_URL } = require('./repo');
 
 const CATALOG_SCHEMA_VERSION = 1;
-const CATALOG_URL =
-  'https://github.com/FadyFaheem/Stream32/releases/download/' +
-  'boards-current/catalog-v1.json';
-const ASSET_BASE_URL =
-  'https://github.com/FadyFaheem/Stream32/releases/download/boards-current/';
+const CATALOG_URL = `${RELEASES_BASE_URL}/boards-current/catalog-v1.json`;
+const ASSET_BASE_URL = `${RELEASES_BASE_URL}/boards-current/`;
 const MAX_CATALOG_BYTES = 256 * 1024;
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const NETWORK_TIMEOUT_MS = 30_000;

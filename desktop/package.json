@@ -1,16 +1,13 @@
 {
   "name": "stream32-desktop",
   "version": "1.15.0",
-  "description": "Desktop companion for the Stream32 open-source stream deck",
+  "description": "Stream32 for waveshare ESP32-P4 7 - 微雪 ESP32-P4 7 寸屏版 Stream32（源自 FadyFaheem/Stream32）",
   "main": "src/main.js",
-  "author": {
-    "name": "Fady Faheem",
-    "email": "contact@fadyfaheem.com"
-  },
-  "homepage": "https://github.com/FadyFaheem/Stream32",
+  "author": { "name": "hansen-labx", "note": "Original Stream32 by Fady Faheem (MIT)" },
+  "homepage": "https://github.com/hansen-labx/Stream32-for-waveshare-ESP32-P4-7",
   "repository": {
     "type": "git",
-    "url": "https://github.com/FadyFaheem/Stream32.git"
+    "url": "https://github.com/hansen-labx/Stream32-for-waveshare-ESP32-P4-7.git"
   },
   "license": "MIT",
   "private": true,
@@ -39,7 +36,7 @@
   "build": {
     "appId": "com.stream32.desktop",
     "productName": "Stream32",
-    "copyright": "Copyright 婕?2026 Fady Faheem",
+    "copyright": "Copyright 婵?2026 Fady Faheem",
     "asar": true,
     "files": [
       "src/**/*",
@@ -61,8 +58,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "FadyFaheem",
-        "repo": "Stream32"
+        "owner": "hansen-labx",
+        "repo": "Stream32-for-waveshare-ESP32-P4-7"
       }
     ],
     "win": {

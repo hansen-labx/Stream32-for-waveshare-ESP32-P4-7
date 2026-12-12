@@ -255,4 +255,14 @@ window.__stream32Locales['zh-Hans'] = {
     '. 常规刷写只替换固件扇区，并保留已保存的面板分区。',
   'Custom…': '自定义…',
   'Preparing Stream32…': '正在准备 Stream32…',
+  'Board support is current.': '板卡支持已是最新。',
+  'Board support loaded from the verified local cache.':
+    '板卡支持已从本地校验过的缓存加载。',
+  'Nightly builds carry unreleased changes from main and can be unstable.':
+    '每日构建包含 main 分支上未发布的改动，可能不稳定。',
+  'Connect a device before installing a shared deck.':
+    '安装共享面板前请先连接设备。',
+  'No shared decks are available yet.': '暂无共享面板。',
+  'No shared deck matches that search.': '没有匹配的共享面板。',
+  'This action is ready to use.': '该动作可用。',
 };

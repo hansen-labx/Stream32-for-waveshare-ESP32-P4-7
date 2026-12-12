@@ -21,15 +21,12 @@ const path = require('node:path');
 
 const { writeJsonAtomic } = require('./atomic-json');
 const { BOARD_ID_PATTERN, importProfile } = require('./deck-model');
+const { DECK_SHARE_GUIDE_URL, RELEASES_BASE_URL } = require('./repo');
 
 const CATALOG_SCHEMA_VERSION = 1;
-const SHARE_GUIDE_URL =
-  'https://github.com/FadyFaheem/Stream32/blob/main/decks/README.md';
-const CATALOG_URL =
-  'https://github.com/FadyFaheem/Stream32/releases/download/' +
-  'decks-current/catalog-v1.json';
-const ASSET_BASE_URL =
-  'https://github.com/FadyFaheem/Stream32/releases/download/decks-current/';
+const SHARE_GUIDE_URL = DECK_SHARE_GUIDE_URL;
+const CATALOG_URL = `${RELEASES_BASE_URL}/decks-current/catalog-v1.json`;
+const ASSET_BASE_URL = `${RELEASES_BASE_URL}/decks-current/`;
 const MAX_CATALOG_BYTES = 512 * 1024;
 const MAX_CATALOG_ENTRIES = 256;
 const MAX_PROFILE_BYTES = 2 * 1024 * 1024;

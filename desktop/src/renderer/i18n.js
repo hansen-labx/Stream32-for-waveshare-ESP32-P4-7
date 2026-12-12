@@ -24,6 +24,41 @@
   // 需要翻译的属性（提示类文本）
   const TRANSLATABLE_ATTRIBUTES = ['placeholder', 'title', 'aria-label'];
 
+  // 部分文案由上游 JS 拼接生成（带插值），词典按整句查不到。
+  // 这里用「正则 + 构造函数」处理，仍然不改上游源码。
+  const DYNAMIC_PATTERNS = [
+    {
+      match: /^Running (.+?)\. Nightly builds carry unreleased changes from main and can be unstable\.$/,
+      build: (m) => `当前版本 ${m[1]}。每日构建包含 main 分支上未发布的改动，可能不稳定。`,
+    },
+    {
+      match: /^Running (.+?)\.$/,
+      build: (m) => `当前版本 ${m[1]}。`,
+    },
+    {
+      match: /^Updating board support…$/,
+      build: () => '正在更新板卡支持…',
+    },
+    {
+      match: /^(\d+) boards? available\.$/,
+      build: (m) => `可用板卡 ${m[1]} 个。`,
+    },
+  ];
+
+  function lookupDynamic(text) {
+    const key = normalize(text);
+
+    for (const pattern of DYNAMIC_PATTERNS) {
+      const match = pattern.match.exec(key);
+
+      if (match !== null) {
+        return pattern.build(match);
+      }
+    }
+
+    return null;
+  }
+
   let currentLanguage = FALLBACK;
   let dictionary = null;
   let observer = null;
@@ -48,9 +83,11 @@
       return null;
     }
 
-    return Object.prototype.hasOwnProperty.call(dictionary, key)
-      ? dictionary[key]
-      : null;
+    if (Object.prototype.hasOwnProperty.call(dictionary, key)) {
+      return dictionary[key];
+    }
+
+    return lookupDynamic(key);
   }
 
   function translateTextNode(node) {

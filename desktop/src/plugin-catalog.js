@@ -5,13 +5,11 @@ const path = require('node:path');
 const { writeJsonAtomic } = require('./atomic-json');
 const { validatePluginManifest } = require('./plugin-manifest');
 const { MAX_PLUGIN_BYTES, MAX_PLUGINS } = require('./plugins');
+const { RELEASES_BASE_URL } = require('./repo');
 
 const CATALOG_SCHEMA_VERSION = 1;
-const CATALOG_URL =
-  'https://github.com/FadyFaheem/Stream32/releases/download/' +
-  'plugins-current/catalog-v1.json';
-const ASSET_BASE_URL =
-  'https://github.com/FadyFaheem/Stream32/releases/download/plugins-current/';
+const CATALOG_URL = `${RELEASES_BASE_URL}/plugins-current/catalog-v1.json`;
+const ASSET_BASE_URL = `${RELEASES_BASE_URL}/plugins-current/`;
 const MAX_CATALOG_BYTES = 256 * 1024;
 const MAX_CATALOG_ENTRIES = 64;
 const NETWORK_TIMEOUT_MS = 30_000;
