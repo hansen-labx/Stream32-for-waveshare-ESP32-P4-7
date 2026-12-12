@@ -606,7 +606,22 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
 #endif
         }};
 
-    return lvgl_port_add_disp_dsi(&disp_cfg, &dpi_cfg);
+    lv_display_t *disp = lvgl_port_add_disp_dsi(&disp_cfg, &dpi_cfg);
+
+    /* esp_lvgl_port skips applying rotation.mirror_* whenever sw_rotate is
+       enabled (see lvgl_port_disp_rotation_update), which this BSP sets. The
+       display therefore stayed at the driver's default orientation while the
+       touch flags in bsp_touch_new did take effect. Apply the panel mirror
+       here, straight on the LCD, so picture and glass agree. */
+    if (disp != NULL) {
+        esp_lcd_panel_mirror(
+            lcd_panels.panel,
+            disp_cfg.rotation.mirror_x,
+            disp_cfg.rotation.mirror_y
+        );
+    }
+
+    return disp;
 }
 
 static lv_indev_t *bsp_display_indev_init(lv_display_t *disp)
