@@ -56,6 +56,12 @@ CONFIG_STREAM32_DECK_MAX_ROWS=10
 CONFIG_STREAM32_DECK_MAX_COLS=10
 CONFIG_STREAM32_DECK_MAX_KEYS=40
 
+# The EK79007 on this board runs in DSI video mode and ignores MADCTL, so the
+# picture cannot be turned by panel registers. esp_lvgl_port rotates in the
+# flush path instead; use the P4's PPA accelerator rather than the software
+# rotate path.
+CONFIG_LVGL_PORT_ENABLE_PPA=y
+
 CONFIG_FREERTOS_HZ=1000
 CONFIG_LV_THEME_DEFAULT_DARK=y
 CONFIG_LV_USE_CLIB_MALLOC=y

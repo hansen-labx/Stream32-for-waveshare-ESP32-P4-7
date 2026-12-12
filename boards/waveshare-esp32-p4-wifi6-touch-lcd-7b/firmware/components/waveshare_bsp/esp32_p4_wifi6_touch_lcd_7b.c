@@ -525,10 +525,10 @@ esp_err_t bsp_touch_new(const bsp_touch_config_t *config, esp_lcd_touch_handle_t
         .flags = {
             .swap_xy = 0,
             .mirror_x = 1,
-            /* Must track the display's MADCTL: the panel now runs with the
-               UPDN bit cleared, so touch Y mirrors as well and taps land on
-               the key under the finger rather than the one opposite it. */
-            .mirror_y = 0,
+            /* Vendor raw mapping. LVGL rotates touch coordinates itself to
+               follow lv_display_set_rotation(), so the glass follows the
+               180-degree picture rotation without touching the GT911. */
+            .mirror_y = 1,
         },
     };
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
@@ -616,16 +616,7 @@ static lv_display_t *bsp_display_lcd_init(const bsp_display_cfg_t *cfg)
 
     lv_display_t *disp = lvgl_port_add_disp_dsi(&disp_cfg, &dpi_cfg);
 
-    /* esp_lvgl_port returns early from lvgl_port_disp_rotation_update() when
-       sw_rotate is set (this BSP sets it), so rotation.mirror_* is never
-       applied to the panel. Push MADCTL ourselves so the picture matches the
-       touch flags below. */
     if (disp != NULL) {
-        esp_lcd_panel_mirror(
-            lcd_panels.panel,
-            disp_cfg.rotation.mirror_x,
-            disp_cfg.rotation.mirror_y
-        );
         s_disp = disp;
     }
 
@@ -678,10 +669,27 @@ lv_display_t *bsp_display_start_with_config(const bsp_display_cfg_t *cfg)
 
     BSP_NULL_CHECK(disp_indev = bsp_display_indev_init(disp), NULL);
 
-    /* No software rotation by default: the sw_rotate flush path needs an extra
-       full-size rotation buffer and left the panel blank on this board. The
-       picture is already corrected in hardware via MADCTL in
-       bsp_display_lcd_init(), with touch flags matched to it. */
+    /* Turn the backlight on. bsp_display_brightness_init() leaves the LEDC
+       duty at 0, so without this the panel scans out a valid picture into a
+       dark backlight — a black screen whose touch still works. The Waveshare
+       examples call bsp_display_backlight_on() after start for the same
+       reason. */
+    esp_err_t backlight = bsp_display_backlight_on();
+    if (backlight != ESP_OK) {
+        ESP_LOGE(TAG, "Could not turn the backlight on: %s",
+                 esp_err_to_name(backlight));
+    }
+
+    /* Rotate the picture 180 degrees. The panel ignores MADCTL in DSI video
+       mode, so this has to happen in the flush path; with
+       CONFIG_LVGL_PORT_ENABLE_PPA the port uses the P4's PPA accelerator.
+       Taking the LVGL lock matters: lvgl_port_init() has already started the
+       LVGL task, and touching LVGL without it deadlocks that task. */
+    if (bsp_display_lock(0)) {
+        lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
+        bsp_display_unlock();
+    }
+
     return disp;
 }
 

@@ -86,37 +86,61 @@ Stream32 的共享组件是按 `esp_lvgl_port` 写的，因此这里内嵌 v2.0.
 
 息屏策略与 Elecrow 保持一致：只关背光，保留 DSI 视频流与触摸轮询，避免面板无法恢复。GT911 是电容屏、直接上报屏幕坐标，因此原始触摸采样与校准接口按「不支持」返回。
 
-### 四、屏幕上下颠倒及其修复
+### 四、屏幕方向与黑屏（本项目踩得最深的一段）
 
-这是本项目踩得最深的一个坑，值得单独记一笔。
+这一段先后遇到**两个独立的坑**，而且叠在一起，很容易误判。
 
-**现象。** 刷完固件画面上下颠倒，但触摸位置是准的。
+#### 坑一：画面上下颠倒，但触摸是准的
 
-**为什么两次修改都无效。** 前两次尝试改的是显示与触摸的 `mirror_*` 配置，触摸立刻生效、画面纹丝不动。原因有两层：
+**现象。** 刷完固件画面上下颠倒，触摸位置却完全正确。
 
-- 微雪 BSP 开启了 `sw_rotate`，而 `esp_lvgl_port` 在 `sw_rotate` 为真时会**直接跳过**应用 `rotation.mirror_*`（`lvgl_port_disp_rotation_update()` 提前 return），所以显示侧的 mirror 配置根本没被执行；
-- 更要紧的是，这块 EK79007 工作在 MIPI-DSI **video mode**，面板被持续灌入像素流，**改 MADCTL 镜像位不会改变扫描输出的画面**，只影响写入路径。
+**为什么改 mirror 配置无效。** 触摸走的是 `bsp_touch_new()` 里的 `tp_cfg.flags`，改它立刻生效；而显示侧改 `rotation.mirror_*` 要过两道关，都不通：
 
-触摸走的是另一条独立路径（`bsp_touch_new()` 里的 `tp_cfg.flags`），所以它一直是生效的——这正是「触摸对、显示不对」的来源。
+- 微雪 BSP 开启了 `sw_rotate`，`esp_lvgl_port` 在 `sw_rotate` 为真时会**直接跳过**应用 `rotation.mirror_*`（`lvgl_port_disp_rotation_update()` 提前 return）；
+- 更根本的是，这块 EK79007 工作在 MIPI-DSI **video mode**：面板被持续灌入像素流，**改 MADCTL 镜像位不改变扫描输出**。实测把 MADCTL 的 4 种 SHLR/UPDN 组合（0x00/0x01/0x02/0x03）全部下发一遍，画面纹丝不动，彻底确认这条路走不通。
 
-**最终方案。** 改用 **LVGL 软件旋转**，绕开 video mode 的限制：
+（附带一个易错点：EK79007 的 MADCTL 默认值就是 `0x01`，即 SHLR 已置位、UPDN 为 0。所以把 `mirror_y` 设成 false 算出来仍是 `0x01`，等于什么都没改——这也是前面几轮“改了没反应”的原因。）
+
+**最终方案。** 只能用**软件/硬件旋转**，在 flush 流程里把画面转过去：
 
 ```c
 lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
 ```
 
-LVGL 在 `indev_pointer_proc()` 中会按显示旋转自动变换触摸坐标，因此画面与触摸**天然保持同步**，无需再动 GT911 的标志位。
+LVGL 会在 `indev_pointer_proc()` 中按显示旋转自动变换触摸坐标，因此画面与触摸**天然同步**，GT911 保持厂家原始配置即可。
 
-> [!WARNING]
-> 这个调用**必须持 LVGL 锁**。最初把它放在 `bsp_display_lcd_init()` 里，此时 `lvgl_port_init()` 已经启动了 LVGL 任务，结果是主任务与 LVGL 任务死锁、5 秒后被看门狗打死，表现为「显示初始化成功后黑屏」。现在的做法是在显示栈（面板、缓冲、触摸）全部建立后，于 `bsp_display_start_with_config()` 中持锁应用。
+同时打开 P4 的 **PPA 图形加速**，让旋转走硬件而不是纯软件：
 
-旋转角度做成了运行时可切换，因此调角度不必重刷：
-
-```json
-{"type":"display","awake":true,"rotation":180}
+```ini
+CONFIG_LVGL_PORT_ENABLE_PPA=y
 ```
 
-`rotation` 取 0 / 90 / 180 / 270。当前默认 180。
+日志里会看到 `LVGL: Setting PPA context for SW rotation`，即表示已启用。
+
+> [!WARNING]
+> 这个调用**必须持 LVGL 锁**。最初把它放在 `bsp_display_lcd_init()` 里，此时 `lvgl_port_init()` 已经启动了 LVGL 任务，结果是主任务与 LVGL 任务死锁、5 秒后被看门狗打死（`task_wdt: IDLE0 ... CPU 0: main`）。正确做法是在显示栈（面板、缓冲、触摸）全部建立后，于 `bsp_display_start_with_config()` 中持锁应用。
+
+#### 坑二：整个屏幕全黑，但触摸有反应
+
+**现象。** 画面全黑，串口却能正常收到 `press`/`touch` 事件。
+
+**原因。** 不是旋转，也不是烧录失败——是**背光从来没被打开**。`bsp_display_start_with_config()` 只做了 `bsp_display_brightness_init()`，它把 LEDC duty 初始化为 0；面板照常在扫出有效画面，只是背光为零，所以看起来是全黑。微雪官方例程在 `bsp_display_start()` 之后都要额外调一次 `bsp_display_backlight_on()`，本项目漏了这一步。
+
+**修复。** 在显示栈建立完成后补上：
+
+```c
+bsp_display_backlight_on();   /* 否则 LEDC duty=0，黑屏但触摸正常 */
+```
+
+#### 结论
+
+两个坑的判别方法很简单：
+
+| 现象 | 结论 |
+| --- | --- |
+| 画面有内容但方向反，触摸准 | 方向问题 → 软件/PPA 旋转 |
+| 完全黑屏，触摸有反应 | 背光问题 → 补 `backlight_on()` |
+| 完全黑屏，触摸无反应 | 固件没跑起来（看串口启动日志） |
 
 ### 五、分区表按 32 MB Flash 重做
 
@@ -142,6 +166,7 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_HEX=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_STREAM32_DECK_MAX_KEYS=40  # 1024x600，每页最多 40 键
+CONFIG_LVGL_PORT_ENABLE_PPA=y     # 用 P4 的 PPA 硬件做屏幕旋转
 ```
 
 ### 七、双传输链路
@@ -205,15 +230,30 @@ python -m esptool --chip esp32p4 --port COM6 --baud 921600 write_flash 0x0 out.b
 
 为此新增 `boards/tools/make-local-catalog.js`，可从 `board.json` 与编译产物生成一份 released 格式的本地 `catalog-v1.json`（含正确的镜像大小与 SHA-256）。
 
-桌面端仅在**源码运行模式**（未打包）下接受环境变量覆盖：
+桌面端仅在**源码运行模式**（未打包）下接受环境变量覆盖。`boards/dist/` 下已提供一键启动脚本 `启动Stream32.cmd`，双击即可，它会自动：
+
+1. 在 8000 端口起本地 catalog 服务
+2. 设置 `STREAM32_BOARD_CATALOG_URL` / `STREAM32_BOARD_ASSET_BASE_URL`
+3. 启动 Electron 桌面端
+
+手动启动等价于：
 
 ```powershell
+# 终端 1：暴露 boards/dist/
+cd boards/dist
+python -m http.server 8000 --bind 127.0.0.1
+
+# 终端 2：启动 App
+cd desktop
 $env:STREAM32_BOARD_CATALOG_URL = 'http://127.0.0.1:8000/catalog-v1.json'
 $env:STREAM32_BOARD_ASSET_BASE_URL = 'http://127.0.0.1:8000/'
-npm start
+.\node_modules\electron\dist\electron.exe .
 ```
 
-把 `boards/dist/` 用任意静态服务暴露在该地址即可。
+> [!NOTE]
+> 两个容易踩的准备步骤：
+> - 依赖用 `pnpm install` 后，还需单独跑一次 `node node_modules/electron/install.js` 下载 Electron 运行时二进制（默认被忽略构建脚本跳过）；
+> - 若环境里存在 `ELECTRON_RUN_AS_NODE=1`，Electron 会以 Node 模式启动、报 `Cannot read properties of undefined (reading 'getVersion')` 且没有窗口，启动前必须清空该变量（启动脚本已处理）。
 
 ## 文档
 
@@ -233,7 +273,9 @@ npm start
 - hello 握手返回 `boardId = waveshare-esp32-p4-wifi6-touch-lcd-7b`、`firmwareVersion = 0.1.0`
 - 布局下发返回 `layout-ack`（`keyPx = 180`）
 - 按键与触摸事件正常回报：`{"type":"press","page":0,"index":2,"phase":"down"}`
-- 屏幕方向修复后画面与触摸一致
+- 背光已由固件自行点亮（`Setting LCD backlight: 100%`）
+- PPA 硬件旋转生效（`LVGL: Setting PPA context for SW rotation`）
+- 实机确认：画面正向、触摸落点与画面一致
 
 ## 许可
 
