@@ -27,15 +27,27 @@
 ## 项目状态
 
 > [!NOTE]
-> 本改造已在实机跑通：编译、启动、屏幕显示、触摸输入、布局下发与按键回报均验证通过。
-> 由上游继承的桌面端、插件、社区 deck 等功能未做改动，但桌面端默认的板卡目录里没有这块板，需要本地 catalog（见下文）。
+> 本改造已在实机跑通：编译、启动、屏幕显示（含全量汉字）、触摸输入、布局下发与按键回报均验证通过。
+> 桌面端已中文化（运行时翻译层），社区 deck 已改为跨板可装。桌面端默认的板卡目录里没有这块板，需要本地 catalog（见下文）。
+
+## 与上游的差异一览
+
+| 方面 | 上游 Stream32 | 本仓库 |
+| --- | --- | --- |
+| 支持板卡 | 4 款 | 4 款 + 微雪 ESP32-P4 7B |
+| 界面语言 | 仅英文 | 英文 + 简体中文，可下拉切换 |
+| 板上文字 | 仅拉丁字符 | **全量汉字 20992 字**（20px） |
+| 社区 deck | 仅限同板卡 | **跨板可装**，只按 deck 定义的格子铺 |
+| Flash 利用 | 16 MB / 32 MB | **32 MB 全部用上** |
+| Electron | 43 | 28（兼容 Windows 10 LTSC 2021） |
 
 ## 快速开始
 
 1. **准备环境。** 安装 **ESP-IDF 5.5.x**（本项目用 5.5.6 验证），IDF 5.4.x 无法在这块板上启动。
 2. **编译固件。** 进入 `boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/firmware` 执行 `idf.py build`。
 3. **烧录。** 通过标着 **USB TO UART** 的 Type-C 口（CH343 桥）烧录，本项目实测为 `COM6`。
-4. **建 deck。** 用桌面端连上板子，编排页面与按键。
+4. **启动桌面端。** 双击仓库根目录的 `启动Stream32.cmd`，它会自动准备运行目录、起本地 catalog 服务并拉起 App。
+5. **建 deck。** 在 App 里连上板子，编排页面与按键。
 
 ## 支持的硬件
 
@@ -47,7 +59,7 @@
 
 ## 改造内容
 
-改造全部集中在新增的板级目录，上游共享组件 `stream32_deck` 未做任何修改：
+板级改造集中在新增的板级目录，上游共享组件 `stream32_deck` 未做任何修改：
 
 ```
 boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/
@@ -59,10 +71,24 @@ boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/
     ├── sdkconfig.defaults     关键配置
     ├── main/
     │   └── main.c             传输层：UART0 + USB CDC 双链路
+    ├── tools/
+    │   └── make-cjk-font.js   生成全量汉字字库
     └── components/waveshare_bsp/
         ├── esp32_p4_wifi6_touch_lcd_7b.c   内嵌微雪官方 BSP v2.0.0（含修改）
         ├── stream32_bsp_adapter.c          新增：BSP 接口桥接层
+        ├── fonts/font_sc_20.c              生成的全量汉字字库（18.5 MB）
         └── include/bsp/*.h
+```
+
+桌面端的三处改动（都不侵入上游业务逻辑，便于跟进上游升级）：
+
+```
+desktop/
+├── src/renderer/i18n.js             运行时 DOM 翻译引擎
+├── src/renderer/locales/zh-Hans.js  简体中文语言包（约 195 条）
+├── src/settings.js                  新增 language 持久化
+├── src/deck-store.js                社区 deck 跨板导入
+└── tools/hoist-electron-deps.js     补齐 Electron 主进程的传递依赖
 ```
 
 ### 一、骨架取自 Elecrow P4 profile
@@ -142,18 +168,65 @@ bsp_display_backlight_on();   /* 否则 LEDC duty=0，黑屏但触摸正常 */
 | 完全黑屏，触摸有反应 | 背光问题 → 补 `backlight_on()` |
 | 完全黑屏，触摸无反应 | 固件没跑起来（看串口启动日志） |
 
-### 五、分区表按 32 MB Flash 重做
+### 五、分区表：32 MB Flash 全部用上
 
 ```
 # Name,   Type, SubType, Offset,   Size
-factory,  app,  factory, 0x10000,  0x400000   # 4 MB 应用
-nvs,      data, nvs,     0x410000, 64K        # 放在 app 之后
-deck,     data, 0x40,    0x420000, 0xBE0000   # 约 12 MB 图库
+factory,  app,  factory, 0x10000,   0x1500000   # 21 MB 应用（含全量汉字字库）
+nvs,      data, nvs,     0x1510000, 64K         # 放在 app 之后
+deck,     data, 0x40,    0x1520000, 0xAE0000    # 10.9 MB 图库
+# 止于 0x2000000 = 32 MB
 ```
+
+原厂只用到 16 MB，一半 Flash 是空闲的。本板把 app 扩到 21 MB 装全量汉字字库，剩余空间用于图库。
 
 `nvs` 特意放在 app 之后：发布固件是从 `0x0` 整片写入的原始镜像，会把 app 以下的内容（含空隙）全部重写。若 `nvs` 仍在默认的 `0x9000`，每次刷机都会丢掉已保存的显示设置。
 
-### 六、关键 sdkconfig
+### 六、中文显示：全量汉字字库
+
+板子上的按键标签需要中文字形，而 LVGL 自带的 Montserrat 只有拉丁字符，中文会渲染成方块。
+
+**字体选型。** 用 **Noto Sans SC（思源黑体）**，SIL OFL-1.1 协议，可自由嵌入与随产品分发，是微软雅黑的开源等价物。**不使用 SimSun / 微软雅黑等商业字体**——它们不允许随固件分发。
+
+**字符范围与体积。** 全量 CJK 基本区实测：
+
+| 方案 | 体积 | 是否可用 |
+| --- | --- | --- |
+| 16px 4bpp 压缩 | 14.6 MB | — |
+| **20px 4bpp 压缩** | **18.5 MB** | **采用** |
+| 28px 4bpp 压缩 | 27.9 MB | 单字号就接近上限 |
+| 三字号合计 | 61 MB | 超出 32 MB Flash |
+
+**只能保留一个字号**：32 MB Flash 装不下第二个。选 20px 是因为它正是 LVGL 主题默认字体的字号（`LV_FONT_DEFAULT` 走 Montserrat 14，但界面与按键标签实际用 20）。
+
+**接入方式。** 不改共享组件，只在 BSP 里把主题字体换掉：
+
+```c
+lv_theme_default_init(disp,
+    lv_palette_main(LV_PALETTE_BLUE),
+    lv_palette_main(LV_PALETTE_RED),
+    LV_THEME_DEFAULT_DARK,
+    &font_sc_20);   /* 必须是生成的中文字体 */
+```
+
+`lv_theme_default_init()` 可以重复调用，传入不同字体会重建全部主题样式，所以不需要动 `stream32_deck`。这个调用同样**必须持 LVGL 锁**。
+
+**两个必须的配置：**
+
+```ini
+CONFIG_LV_FONT_FMT_TXT_LARGE=y   # 2 万字形超出默认 20 位索引上限，否则编译报 Too large font or glyphs
+```
+
+```c
+/* 生成出来的 .c 没有 extern "C" 保护，而 LVGL 是 C++ 编译的 */
+LV_FONT_DECLARE(font_sc_20);
+```
+
+**生成工具** `firmware/tools/make-cjk-font.js`：用 Node 直接调 `lv_font_conv` 的 API，**不要用命令行**——Windows 的 CMD/PowerShell 传汉字会把 UTF-8 打成 GBK，生成的字体里汉字全是乱码（本项目实际踩过）。另外 `lv_font_conv` 的 range 是**扁平三元组** `[start, end, mapped_start]`，写成 `{from, to}` 会被静默忽略、只生成 ASCII。
+
+要覆盖 CJK 扩展区（0x3400-0x4DBF，6582 字）时可在此脚本的 `FULL_RANGES` 里加一段，21 MB 分区尚有余量。
+
+### 七、关键 sdkconfig
 
 ```ini
 CONFIG_IDF_TARGET="esp32p4"
@@ -169,7 +242,7 @@ CONFIG_STREAM32_DECK_MAX_KEYS=40  # 1024x600，每页最多 40 键
 CONFIG_LVGL_PORT_ENABLE_PPA=y     # 用 P4 的 PPA 硬件做屏幕旋转
 ```
 
-### 七、双传输链路
+### 八、双传输链路
 
 - **UART0**：TX/RX = GPIO37/GPIO38 → CH343 桥 → `COM6`，固定 115200，跑 Stream32 JSON 协议
 - **USB 2.0 HS**：作为 CDC-ACM 链路，设备名 `Stream32 Waveshare 7B`，串口序号取自 MAC，用于快速同步图库
@@ -232,9 +305,34 @@ python -m esptool --chip esp32p4 --port COM6 --baud 921600 write_flash 0x0 out.b
 
 桌面端仅在**源码运行模式**（未打包）下接受环境变量覆盖。仓库根目录提供一键启动脚本 `启动Stream32.cmd`，双击即可，它会自动：
 
-1. 在 8000 端口起本地 catalog 服务
-2. 设置 `STREAM32_BOARD_CATALOG_URL` / `STREAM32_BOARD_ASSET_BASE_URL`
-3. 启动 Electron 桌面端
+1. 在 `%LOCALAPPDATA%\Stream32Runtime` 准备一份 ASCII 路径的运行副本（`desktop\` 与 `assets\` 同级）
+2. 在 8000 端口起本地 catalog 服务
+3. 设置 `STREAM32_BOARD_CATALOG_URL` / `STREAM32_BOARD_ASSET_BASE_URL`
+4. 启动 Electron 桌面端
+
+> [!IMPORTANT]
+> **运行副本不是多余步骤。** Electron 的应用目录含非 ASCII 字符时会直接崩溃（退出码 `0x80000003`），而本工程路径含中文。脚本把源码镜像到纯 ASCII 路径再启动；`node_modules` 只在首次复制，之后复用。
+
+### 界面语言
+
+界面支持 English / 简体中文，在侧边栏导航下方的「语言」下拉框切换，选择存在 `settings.json`。
+
+实现方式是**运行时 DOM 翻译**（`desktop/src/renderer/i18n.js`），不改上游任何模板：
+
+- 词典以英文原文为 key，查不到就原样显示英文，所以上游升级新增文案只会显示英文、不会报错
+- `MutationObserver` 覆盖 JS 动态生成的文案
+- 每处文本的英文原文被缓存，切回英文时按缓存还原，不依赖重载页面
+- 新增词条或新增语言见 `desktop/I18N.md`
+
+### 社区 deck 跨板安装
+
+上游会校验社区 deck 的 `boardId` 与本板一致，不一致就把安装按钮置灰。本仓库移除了该限制：所有 deck 均可安装，安装时
+
+- 把 profile 的 `boardId` 改写为目标板
+- 清空 `keyPx` 缓存（尺寸由板子 `layout-ack` 回报）
+- **页面保留 deck 自己定义的 `rows × cols` 与按键，其余格子空置**，不会拉伸铺满
+
+前提是网格上限一致（≤10×10、≤40 键、≤8 页），本板满足。
 
 ### 首次安装
 
@@ -252,11 +350,11 @@ node tools\hoist-electron-deps.js         # 补齐 Electron 主进程需要的�
 cd boards/dist
 python -m http.server 8000 --bind 127.0.0.1
 
-# 终端 2：启动 App
-cd desktop
+# 终端 2：从 ASCII 运行目录启动 App
 $env:STREAM32_BOARD_CATALOG_URL = 'http://127.0.0.1:8000/catalog-v1.json'
 $env:STREAM32_BOARD_ASSET_BASE_URL = 'http://127.0.0.1:8000/'
-.\node_modules\electron\dist\electron.exe .
+& "$env:LOCALAPPDATA\Stream32Runtime\desktop\node_modules\electron\dist\electron.exe" `
+    .  # 工作目录设为 ...\Stream32Runtime\desktop
 ```
 
 ### 桌面端在这台机器上踩过的四个坑
@@ -278,6 +376,7 @@ $env:STREAM32_BOARD_ASSET_BASE_URL = 'http://127.0.0.1:8000/'
 | 文档 | 面向 | 内容 |
 | --- | --- | --- |
 | [本板移植说明](boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/README.md) | 维护者 | 本板移植细节与重建步骤 |
+| [多语言实现](desktop/I18N.md) | 贡献者 | 翻译层原理、新增词条与新增语言的步骤 |
 | [板级支持](boards/README.md) | 贡献者 | 固件构建、烧录行为、USB 协议 |
 | [选购建议](boards/BUYING.md) | 用户 | 各板卡型号与购买注意事项 |
 | [Deck 与配置](desktop/DECKS.md) | 用户 | 配置、按应用切换、编辑快捷键、多步动作 |
@@ -286,7 +385,7 @@ $env:STREAM32_BOARD_ASSET_BASE_URL = 'http://127.0.0.1:8000/'
 
 ## 验证结果
 
-- IDF 5.5.6 编译通过，应用分区占用约 81%
+- IDF 5.5.6 编译通过，应用镜像 3.87 MB，21 MB 的 app 分区仍余 82%
 - 启动日志：MIPI-DSI + EK79007 初始化成功，GT911 在 `0x5D` 找到
 - hello 握手返回 `boardId = waveshare-esp32-p4-wifi6-touch-lcd-7b`、`firmwareVersion = 0.1.0`
 - 布局下发返回 `layout-ack`（`keyPx = 180`）
@@ -294,6 +393,9 @@ $env:STREAM32_BOARD_ASSET_BASE_URL = 'http://127.0.0.1:8000/'
 - 背光已由固件自行点亮（`Setting LCD backlight: 100%`）
 - PPA 硬件旋转生效（`LVGL: Setting PPA context for SW rotation`）
 - 实机确认：画面正向、触摸落点与画面一致
+- 中文显示：全量汉字生效，**生僻字与繁体实测正常**（龘靐齉 / 繁體中文 / 魑魅魍魉 等）
+- 桌面端：窗口正常打开，配置目录生成，语言选择写入 `settings.json`
+- 读回板子分区表确认新布局：`app 21M` / `nvs 64K @0x1510000` / `deck 11136K @0x1520000`
 
 ## 许可
 
