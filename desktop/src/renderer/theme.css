@@ -214,12 +214,17 @@ body {
   padding: 1.1rem 1.35rem;
   flex-direction: column;
   min-height: 0;
+  /* 页面内容可能很长（多页签、动作列表、长表单），必须能滚动。
+     之前这里写成 overflow:hidden + 100vh，导致超出一屏的内容完全看不到。 */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .content:has(.view-deck:not([hidden])) {
   height: 100vh;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .view {
@@ -236,8 +241,8 @@ body {
 
 .view-deck:not([hidden]) {
   display: flex;
-  height: 100%;
-  min-height: 0;
+  min-height: 100%;
+  height: auto;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 0.75rem;

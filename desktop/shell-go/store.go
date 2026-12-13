@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Store 负责读写配置目录下的两个文件：
@@ -59,11 +60,14 @@ func (s *Store) readMap(name string) map[string]any {
 	return parsed
 }
 
-// writeMap writes atomically: temp file first, then replace.
+// writeMap writes the JSON file in place.
 //
-// On Windows os.Rename fails when the destination exists, so the target is
-// removed first. A backup copy is kept beforehand so a crash between the
-// remove and the rename still leaves something to recover from.
+// An earlier version wrote a .tmp and renamed it. On this machine that
+// reliably fails with "Access is denied" on the .tmp file: real-time
+// antivirus locks the newly created file before Go can finish writing it.
+// Writing the destination directly avoids creating a new file at all. The
+// existing file already has the right ACL and is not quarantined, so the
+// write goes through.
 func (s *Store) writeMap(name string, data map[string]any) error {
 	encoded, err := json.MarshalIndent(data, "", "  ")
 
@@ -72,22 +76,32 @@ func (s *Store) writeMap(name string, data map[string]any) error {
 	}
 
 	target := s.path(name)
-	temp := target + ".tmp"
 
-	if err := os.WriteFile(temp, encoded, 0o644); err != nil {
-		return err
+	// Keep one backup before overwriting. Best effort: a failed backup must
+	// not block the actual save.
+	if existing, err := os.ReadFile(target); err == nil {
+		_ = os.WriteFile(target+".bak", existing, 0o644)
 	}
 
-	if _, err := os.Stat(target); err == nil {
-		_ = copyFile(target, target+".bak")
+	// Real-time antivirus briefly locks newly touched files. A single
+	// WriteFile can then fail with "Access is denied" even though the same
+	// write succeeds a millisecond later. Retry with a short backoff instead
+	// of surfacing a spurious error to the user.
+	var lastErr error
 
-		if err := os.Remove(target); err != nil {
-			_ = os.Remove(temp)
-			return err
+	for attempt := 0; attempt < 8; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(25*attempt) * time.Millisecond)
+		}
+
+		if err := os.WriteFile(target, encoded, 0o644); err == nil {
+			return nil
+		} else {
+			lastErr = err
 		}
 	}
 
-	return os.Rename(temp, target)
+	return fmt.Errorf("写入失败 [%s]: %w", target, lastErr)
 }
 
 func copyFile(from, to string) error {

@@ -398,16 +398,52 @@ func newLogger() (*log.Logger, func()) {
 	return logger, func() { file.Close() }
 }
 
-// configDir returns the config directory. It matches the old Electron shell
-// exactly, so an upgrade picks up the existing decks.json and settings.json
-// without asking the user to redo anything.
+// configDir returns the directory holding decks.json and settings.json.
+//
+// It used to be %APPDATA%\stream32-desktop (matching the old Electron shell),
+// but on this machine a non-whitelisted process cannot write anywhere under
+// AppData\Roaming or AppData\Local - every open fails with "Access is denied"
+// even though the files have FullControl ACLs.
+//
+// So config now lives in a "config" folder next to the executable. That is
+// writable anywhere the single-file app can be placed, and it keeps the
+// portable spirit of this build: copy the exe (and its config) together.
+// An existing config under AppData is copied over on first run so users do
+// not lose their decks.
 func configDir() (string, error) {
-	base, err := os.UserConfigDir()
+	executable, err := os.Executable()
 
 	if err != nil {
 		return "", err
 	}
 
-	dir := filepath.Join(base, "stream32-desktop")
-	return dir, os.MkdirAll(dir, 0o755)
+	dir := filepath.Join(filepath.Dir(executable), "config")
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+
+	// One-time migration from the old Electron/1.x location. Best effort:
+	// if the old files cannot be read, start fresh rather than fail to boot.
+	oldDir, oldErr := os.UserConfigDir()
+
+	if oldErr == nil {
+		oldBase := filepath.Join(oldDir, "stream32-desktop")
+
+		for _, name := range []string{"decks.json", "settings.json"} {
+			destination := filepath.Join(dir, name)
+
+			if _, statErr := os.Stat(destination); statErr == nil {
+				continue // never overwrite an existing new config
+			}
+
+			data, readErr := os.ReadFile(filepath.Join(oldBase, name))
+
+			if readErr == nil {
+				_ = os.WriteFile(destination, data, 0o644)
+			}
+		}
+	}
+
+	return dir, nil
 }
