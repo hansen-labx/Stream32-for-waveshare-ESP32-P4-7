@@ -24,13 +24,6 @@
 > 本仓库只做一件事：让 Stream32 能跑在官方未支持的**微雪 ESP32-P4-WIFI6-Touch-LCD-7B / 7B-C** 上。
 > 协议、桌面端、多板卡架构等全部上游成果归原作者所有；本文档只记录改造内容。
 
-> [!NOTE]
-> **关于另一个仓库地址。** 本项目有两个远端：
-> - **GitHub（主）** `hansen-labx/Stream32-for-waveshare-ESP32-P4-7` —— 开发、Release、更新通道都在这里
-> - **Gitea（个人备份）** ``
->
-> 从 Gitea 看代码请以 GitHub 的 Releases 为准（Gitea 侧的服务器限制单次上传 50 MB，装不下 App 安装包）。
-
 ## 为什么有这个仓库
 
 上游 Stream32 支持四款成品触摸屏，而这四款之外的板子刷不了——桌面端靠 `boardId` 握手识别设备，固件侧还依赖每块板自己的 BSP。手上有的是微雪这块 7 寸 ESP32-P4 板，于是补一份板级 profile。
