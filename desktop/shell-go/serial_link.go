@@ -330,6 +330,10 @@ func (l *serialLink) onPress(message map[string]any) {
 	page := intField(message, "page", 0)
 	index := intField(message, "index", 0)
 
+	// 按键事件必须留痕：之前出过「按了没反应」，没有任何日志可查，
+	// 只能靠猜。这一行让"收到没收到"一眼可见。
+	l.logger.Printf("[serial] 按键按下 page=%d index=%d", page, index)
+
 	if l.events != nil {
 		l.events.publish("serial:press", map[string]any{
 			"page":  page,
@@ -341,11 +345,23 @@ func (l *serialLink) onPress(message map[string]any) {
 	// 真正执行动作：从配置里找到这个按键绑定的动作
 	action, err := resolveKeyAction(page, index)
 
-	if err != nil || action == nil {
+	if err != nil {
+		l.logger.Printf("[serial] 解析动作失败 (page=%d index=%d): %v", page, index, err)
 		return
 	}
 
-	if err := runAction(action, nil); err != nil {
-		l.logger.Printf("[serial] 按键动作执行失败 (page=%d index=%d): %v", page, index, err)
+	if action == nil {
+		l.logger.Printf("[serial] 该按键未绑定动作 (page=%d index=%d)", page, index)
+		return
 	}
+
+	actionType, _ := action["type"].(string)
+
+	if err := runAction(action, nil); err != nil {
+		l.logger.Printf("[serial] 动作执行失败 type=%s (page=%d index=%d): %v",
+			actionType, page, index, err)
+		return
+	}
+
+	l.logger.Printf("[serial] 动作已执行 type=%s (page=%d index=%d)", actionType, page, index)
 }

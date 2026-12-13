@@ -67,6 +67,12 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 		return s.store.SetDeviceField(stringArg(args, 0), "brightness", arg(args, 1))
 	case "setDeckCompanion":
 		return s.store.SetDeviceField(stringArg(args, 0), "companion", arg(args, 1))
+	case "addCompanionSurface":
+		return s.addCompanionSurface(stringArg(args, 0), mapArg(args, 1))
+	case "removeCompanionSurface":
+		return s.removeCompanionSurface(stringArg(args, 0))
+	case "sendCompanionKeyPress":
+		return s.sendCompanionKeyPress(stringArg(args, 0), intArg(args, 1, 0), boolArg(args, 2))
 	case "runProfileOperation":
 		// Profiles and pages (create / duplicate / rename / delete / select,
 		// set-active-page, app matches) all go through this one call.
@@ -228,8 +234,6 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 		return s.store.CompanionSettings(), nil
 	case "setCompanionSettings":
 		return nil, s.store.SetCompanionSettings(mapArg(args, 0))
-	case "addCompanionSurface", "removeCompanionSurface", "sendCompanionKeyPress":
-		return nil, nil
 
 	// ── 备份与诊断 ──────────────────────────────────────────────────────
 	case "exportBackup":

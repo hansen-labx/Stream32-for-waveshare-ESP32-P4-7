@@ -64,14 +64,12 @@
     getUpdateSettings: 0,
     importDeck: 1,
     installCommunityDeck: 2,
-    installPlugin: 1,
     installUpdate: 0,
     listAudioApps: 0,
     listAudioOutputDevices: 0,
     listBoards: 1,
     listCommunityDecks: 1,
     listDecks: 0,
-    listPluginCatalog: 1,
     listPlugins: 1,
     listPullRequestBuilds: 0,
     listTemplates: 0,
@@ -82,7 +80,6 @@
     registerDeck: 3,
     removeCompanionSurface: 1,
     removeDeck: 2,
-    removePlugin: 1,
     renameDeck: 3,
     restoreBackup: 0,
     runAction: 2,
@@ -106,7 +103,6 @@
     setDisplaySettings: 1,
     setLanguage: 1,
     setUpdateSettings: 1,
-    updatePlugin: 1,
   };
 
   const api = {};
