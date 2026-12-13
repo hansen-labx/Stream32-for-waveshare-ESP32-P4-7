@@ -457,11 +457,15 @@ deckController.initialize().catch((error) => {
   syncStatus.textContent =
     `Deck setup failed: ${error instanceof Error ? error.message : error}`;
 });
-loadDisplaySettings().finally(() => {
-  deviceController.initialize().catch((error) => {
-    const deviceStatus = document.querySelector('#device-status');
-    deviceStatus.dataset.state = 'error';
-    deviceStatus.textContent =
-      `Device setup failed: ${error instanceof Error ? error.message : error}`;
-  });
+// Display settings are unrelated to whether the resident link can be shown.
+// Running device setup inside loadDisplaySettings().finally() meant a slow or
+// failing settings read left the connection status stuck on its initial text
+// forever. Start it independently so the status always resolves.
+deviceController.initialize().catch((error) => {
+  const deviceStatus = document.querySelector('#device-status');
+  deviceStatus.dataset.state = 'error';
+  deviceStatus.textContent =
+    `Device setup failed: ${error instanceof Error ? error.message : error}`;
 });
+
+loadDisplaySettings();

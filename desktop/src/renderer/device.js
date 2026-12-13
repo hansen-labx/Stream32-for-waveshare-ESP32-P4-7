@@ -116,7 +116,86 @@ class DeviceController {
     this.usbPortStatus = document.querySelector('#usb-port-status');
   }
 
+  // ── 常驻串口状态 ──────────────────────────────────────────────────
+  // 串口由外壳常驻持有，页面只显示状态、需要时请求重连。
+  async refreshResidentStatus() {
+    if (!this.api?.serialStatus) {
+      return null;
+    }
+
+    let status = null;
+
+    try {
+      status = await this.api.serialStatus();
+    } catch (error) {
+      // 后端不可达：把原因显示出来，不要静默停在初始文案
+      this.renderResidentStatus({ connected: false, error: error.message });
+      return null;
+    }
+
+    this.residentStatus = status;
+    this.renderResidentStatus(status);
+    return status;
+  }
+
+  renderResidentStatus(status) {
+    if (!this.deckPortStatus) {
+      return;
+    }
+
+    if (status?.connected) {
+      this.deckPortStatus.dataset.state = 'ready';
+      this.deckPortStatus.textContent =
+        `已连接 ${status.port} · 固件 ${status.firmwareVersion || '?'}`;
+
+      if (this.deckConnectButton) {
+        this.deckConnectButton.hidden = true;
+      }
+
+      return;
+    }
+
+    this.deckPortStatus.dataset.state = status?.error ? 'error' : 'idle';
+    this.deckPortStatus.textContent = status?.error ||
+      '常驻进程未连接板子（检查 USB 线或右下角图标）';
+
+    if (this.deckConnectButton) {
+      this.deckConnectButton.hidden = false;
+    }
+  }
+
+  async requestResidentReconnect() {
+    if (!this.api?.serialConnect) {
+      return;
+    }
+
+    if (this.deckPortStatus) {
+      this.deckPortStatus.dataset.state = 'working';
+      this.deckPortStatus.textContent = '正在重新连接…';
+    }
+
+    try {
+      await this.api.serialConnect(this.residentStatus?.port || '');
+    } catch (error) {
+      this.renderResidentStatus({ connected: false, error: error.message });
+      return;
+    }
+
+    await this.refreshResidentStatus();
+  }
+
   async initialize() {
+    // 常驻串口状态最先处理：它不依赖板卡目录或 USB 授权，任何一步失败
+    // 都不该让连接状态一直停在初始文案。
+    this.api?.onSerialStatus?.((status) => {
+      this.residentStatus = status;
+      this.renderResidentStatus(status);
+    });
+
+    this.refreshResidentStatus().catch(() => {
+      // 后端还没起来时忽略，下面的轮询会补上
+    });
+
     // 常驻进程负责串口，这里只提供「重新连接」入口。
     this.deckConnectButton?.addEventListener('click', () => {
       this.requestResidentReconnect();
