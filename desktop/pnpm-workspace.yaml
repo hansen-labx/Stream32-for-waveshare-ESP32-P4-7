@@ -1,10 +1,22 @@
-# pnpm 11 从 workspace 配置读取 nodeLinker，不再读 .npmrc。
+# pnpm workspace config for the desktop app.
 #
-# 必须是扁平（hoisted）布局，等同 npm：Electron 主进程按 Node 的传统解析
-# 规则 require() 传递依赖，pnpm 的符号链接结构下它找不到（例如
-# electron-updater 依赖的 fs-extra），启动直接报
-#   Error: Cannot find module 'fs-extra'
+# nodeLinker: hoisted
+#   Must be flat (like npm). Two things depend on it:
+#     - Electron's main process require()s transitive deps (fs-extra via
+#       electron-updater); pnpm's symlink layout breaks that lookup.
+#     - electron-builder walks every dependency when packing and cannot see
+#       packages left inside .pnpm.
+#   pnpm 11 reads this from the workspace file, not from .npmrc.
 #
-# 另外 electron-builder 打包时也需要能遍历到 app-builder-lib 等所有依赖，
-# 非扁平结构会让它找不到而被判定为构建失败。
+# onlyBuiltDependencies:
+#   pnpm 10+ refuses to run install scripts unless a package is listed here,
+#   and in CI that refusal is a hard failure (ERR_PNPM_IGNORED_BUILDS).
+#     - electron: downloads the Electron runtime binary
+#     - esbuild:  downloads its platform binary (used to bundle the renderer)
+#     - electron-winstaller: helper used by electron-builder on Windows
 nodeLinker: hoisted
+
+onlyBuiltDependencies:
+  - electron
+  - electron-winstaller
+  - esbuild

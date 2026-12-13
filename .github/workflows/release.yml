@@ -92,14 +92,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
 
+      # --ignore-scripts on purpose. pnpm 10+ blocks dependency install
+      # scripts, and in CI that block is a hard error
+      # (ERR_PNPM_IGNORED_BUILDS). Nothing here actually needs them:
+      #   - esbuild ships its platform binary as an optional dependency,
+      #     not via a postinstall script
+      #   - Electron's runtime is fetched explicitly by the next step
+      #
       # hoisted (set in pnpm-workspace.yaml) matters twice: Electron's main
       # process must require() transitive deps such as fs-extra, and
       # electron-builder must be able to walk every dependency at pack time.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
-      # The electron binary is fetched by a postinstall script that pnpm
-      # blocks by default; request it explicitly.
       - name: Fetch the Electron runtime
         run: node node_modules/electron/install.js
 
