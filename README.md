@@ -7,16 +7,29 @@
 
   <p>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-F5A623.svg" alt="MIT License"></a>
+    <a href="https://github.com/hansen-labx/Stream32-for-waveshare-ESP32-P4-7/releases/latest"><img src="https://img.shields.io/badge/download-Releases-37D6A8.svg" alt="Latest release"></a>
     <a href="https://github.com/FadyFaheem/Stream32"><img src="https://img.shields.io/badge/upstream-FadyFaheem%2FStream32-blue.svg" alt="Upstream project"></a>
     <a href="#"><img src="https://img.shields.io/badge/ESP--IDF-v5.5.6-4C9A2A.svg" alt="ESP-IDF version"></a>
     <a href="#"><img src="https://img.shields.io/badge/board-ESP32--P4-orange.svg" alt="Board"></a>
   </p>
 </div>
 
+> [!TIP]
+> **只想下载安装？** 不用看源码，直接去
+> **[Releases](https://github.com/hansen-labx/Stream32-for-waveshare-ESP32-P4-7/releases/latest)** 下载对应系统的 App 与板子固件，
+> 步骤见 [下载与安装](#下载与安装普通用户看这里)。
+
 > [!IMPORTANT]
 > **本项目源自 [FadyFaheem/Stream32](https://github.com/FadyFaheem/Stream32)（MIT 协议），并非原创。**
 > 本仓库只做一件事：让 Stream32 能跑在官方未支持的**微雪 ESP32-P4-WIFI6-Touch-LCD-7B / 7B-C** 上。
 > 协议、桌面端、多板卡架构等全部上游成果归原作者所有；本文档只记录改造内容。
+
+> [!NOTE]
+> **关于另一个仓库地址。** 本项目有两个远端：
+> - **GitHub（主）** `hansen-labx/Stream32-for-waveshare-ESP32-P4-7` —— 开发、Release、更新通道都在这里
+> - **Gitea（个人备份）** ``
+>
+> 从 Gitea 看代码请以 GitHub 的 Releases 为准（Gitea 侧的服务器限制单次上传 50 MB，装不下 App 安装包）。
 
 ## 为什么有这个仓库
 
