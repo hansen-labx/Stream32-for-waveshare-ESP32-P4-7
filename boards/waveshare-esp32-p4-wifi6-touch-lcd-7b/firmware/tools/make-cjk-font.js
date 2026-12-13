@@ -57,23 +57,26 @@ async function main() {
 
   const convert = require('lv_font_conv/lib/convert');
 
-  const sizes = [
-    { size: 16, name: 'font_sc_16' },
-    { size: 20, name: 'font_sc_20' },
-    { size: 28, name: 'font_sc_28' },
-  ];
+  // 只生成 20px 一档：本板按键标签用它，其他字号没有使用者。
+  //
+  // bpp 必须是 1。全量 CJK（20992 字）在 bpp=4 时位图总量约 18MB，
+  // 生成的 glyph bitmap_index 会超出 LVGL 的索引位宽而回绕——编译期
+  // 就有 "-Woverflow 2664150 -> 566998" 警告，运行期表现为「字有出来
+  // 但形状是错的/重影」。1bpp 把位图压到 1/4，索引落回安全范围，
+  // 20px 的汉字在 1bpp 下依然清晰可读。
+  const sizes = [{ size: 20, name: 'font_sc_20' }];
 
   console.log(
     subsetMode
       ? '生成子集字体（约 500 字）'
-      : '生成全量字体（CJK 基本区 20992 字 + 标点 + 全角）',
+      : '生成全量字体（CJK 基本区 20992 字 + 标点 + 全角），1bpp',
   );
 
   for (const { size, name } of sizes) {
     const started = Date.now();
     const files = await convert({
       format: 'lvgl',
-      bpp: 4,
+      bpp: 1,
       size,
       lv_font_name: name,
       lv_include: 'lvgl.h',

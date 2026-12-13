@@ -666,6 +666,12 @@ void app_main(void)
     create_self_test_ui();
     bsp_display_unlock();
 
+    /* Key labels are user-authored and routinely Chinese. The deck component
+       is board-neutral, so the board has to supply the font: without this
+       LVGL uses its built-in Montserrat build, which has no CJK glyphs and
+       renders Chinese labels as blurred garbage. */
+    deck_ui_set_label_font(&font_sc_20);
+
     /* Restores the persisted deck; the self-test screen stays visible when
        no deck has ever been synced. */
     if (deck_ui_init(queue_event_line) != ESP_OK) {

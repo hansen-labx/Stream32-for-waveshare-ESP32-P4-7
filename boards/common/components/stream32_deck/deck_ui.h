@@ -9,6 +9,7 @@
 
 #include "deck_protocol.h"
 #include "esp_err.h"
+#include "lvgl.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,6 +23,18 @@ esp_err_t deck_ui_init(deck_notify_fn notify);
 
 // True once a deck layout is on screen instead of the self-test UI.
 bool deck_ui_active(void);
+
+// Registers the font used for key labels.
+//
+// The deck component is board-neutral, but a board that ships a CJK font must
+// install it here: labels are user-authored text and can contain any script.
+// Without it LVGL falls back to its built-in Montserrat build, which has no
+// CJK glyphs - Chinese labels then render as garbage/blurred boxes.
+//
+// The board owns the font lifetime; this only stores the pointer.
+// `label_lines` is the height in lines the caller wants; heights are computed
+// from this font's line metrics.
+void deck_ui_set_label_font(const lv_font_t *font);
 
 // Runs deferred work (local goPage switches) outside LVGL context. Call
 // regularly from the USB protocol task.

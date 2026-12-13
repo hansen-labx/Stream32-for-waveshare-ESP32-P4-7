@@ -75,8 +75,7 @@ typedef struct {
 
 static const char *TAG = "deck_ui";
 static deck_notify_fn s_notify;
-static deck_page_t s_pages[DECK_MAX_PAGES];
-/* bsp_display_lock owns this table, from its first read to its last write:
+static deck_page_t s_pages[DECK_MAX_PAGES];/* bsp_display_lock owns this table, from its first read to its last write:
    two transports mean two tasks race to free overlay->image. */
 static deck_overlay_t s_overlays[DECK_MAX_PAGES][DECK_MAX_KEYS];
 static uint8_t s_page_count;
@@ -88,6 +87,19 @@ static uint32_t s_idle_timeout_ms =
 static int64_t s_last_activity_ms;
 static bool s_panel_awake = true;
 static bool s_forced_asleep;
+// Font for key labels. NULL until the board registers one; labels then
+// fall back to LV_FONT_DEFAULT, which only carries Latin glyphs.
+static const lv_font_t *s_label_font;
+static const lv_font_t *s_prev_label_font;
+// Live cell objects for the visible page. Reused between page switches so
+// a switch does not destroy and recreate every key (that blank gap is the
+// flicker users see). Invalidated whenever the grid shape changes.
+static lv_obj_t *s_cells[DECK_MAX_KEYS];
+static int s_cell_count;
+static uint8_t s_cell_rows;
+static uint8_t s_cell_cols;
+
+
 static bool s_consume_touch;
 static bool s_overlay_active;
 static int64_t s_overlay_activity_ms;
@@ -293,7 +305,21 @@ static void build_page_locked(uint8_t page_index)
         );
     }
 
-    lv_obj_clean(s_deck_screen);
+    /* Reuse the existing cells when the grid shape is unchanged.
+       Tearing the screen down and rebuilding it leaves a visible gap of
+       bare background - that gap is the page-switch flicker. Updating the
+       existing objects in place has nothing to flicker. */
+    const int cell_total = page->rows * page->cols;
+    const bool reuse_grid =
+        s_cell_count == cell_total &&
+        s_cell_rows == page->rows &&
+        s_cell_cols == page->cols;
+
+    if (!reuse_grid) {
+        lv_obj_clean(s_deck_screen);
+        s_cell_count = 0;
+    }
+
     s_visible_page = page_index;
 
     reload_artwork(page, icon_px);
@@ -310,7 +336,21 @@ static void build_page_locked(uint8_t page_index)
             : deck_artwork_pixels(index);
         const int row = index / page->cols;
         const int col = index % page->cols;
-        lv_obj_t *cell = lv_obj_create(s_deck_screen);
+        lv_obj_t *cell;
+
+        if (reuse_grid) {
+            /* Keep the key object and its background; only the content
+               (label / artwork) is rebuilt. Swapping text repaints a couple
+               of small areas instead of the whole grid. */
+            cell = s_cells[index];
+            lv_obj_clean(cell);
+        } else {
+            cell = lv_obj_create(s_deck_screen);
+            s_cells[index] = cell;
+            s_cell_count = cell_total;
+            s_cell_rows = page->rows;
+            s_cell_cols = page->cols;
+        }
 
         lv_obj_set_size(cell, key_px, key_px);
         lv_obj_set_pos(
@@ -353,7 +393,16 @@ static void build_page_locked(uint8_t page_index)
         if ((key->used || live) && label_text[0] != '\0') {
             lv_obj_t *label_obj = lv_label_create(cell);
 
-            lv_label_set_text(label_obj, label_text);
+            lv_label_set_text(label_obj, label_text);lv_label_set_text(label_obj, label_text);
+            /* User labels can be Chinese; the built-in Montserrat font has no
+               CJK glyphs and renders them as garbage. Use the board font when
+               one was registered. */
+            if (s_label_font != NULL) {
+                lv_obj_set_style_text_font(
+                    label_obj, s_label_font, LV_PART_MAIN
+                );
+            }
+
             /* Explicit: the theme's card style would otherwise decide. */
             lv_obj_set_style_text_color(
                 label_obj,
@@ -374,7 +423,7 @@ static void build_page_locked(uint8_t page_index)
             lv_obj_set_height(
                 label_obj,
                 deck_layout_label_lines() *
-                    lv_font_get_line_height(LV_FONT_DEFAULT)
+                    lv_font_get_line_height(s_label_font != NULL ? s_label_font : LV_FONT_DEFAULT)
             );
             lv_obj_set_style_text_align(
                 label_obj,
@@ -476,6 +525,21 @@ bool deck_ui_active(void)
 {
     return s_active;
 }
+void deck_ui_set_label_font(const lv_font_t *font)
+{
+    if (font == s_label_font) {
+        return;
+    }
+
+    s_label_font = font;
+
+    /* Rebuild the grid so existing labels pick the new font up. */
+    if (s_active && bsp_display_lock(0)) {
+        build_page_locked(s_visible_page);
+        bsp_display_unlock();
+    }
+}
+
 
 void deck_ui_poll(void)
 {

@@ -112,7 +112,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.4.5
+    version: 5.5.6
   lvgl/lvgl:
     component_hash: 2409fdc84e9766d2a18afd84b051aef3f838348136cdb1c10ac2e8bcdb012bf6
     dependencies: []
@@ -128,6 +128,6 @@ direct_dependencies:
 - espressif/esp_tinyusb
 - idf
 - lvgl/lvgl
-manifest_hash: 48a6462b7f48ad4363fea40e7a4ca503cb747f995193e700003e21132e8cfef6
+manifest_hash: 765b7a06444f25f89e4547d4f1fe3c5b7204c2346b07a822d379dd9357459059
 target: esp32p4
 version: 2.0.0

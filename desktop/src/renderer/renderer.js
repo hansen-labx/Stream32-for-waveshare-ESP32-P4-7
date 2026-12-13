@@ -28,9 +28,6 @@ function showView(name) {
     templateController.show();
   }
 
-  if (name === 'settings') {
-    loadTemplateList();
-  }
 }
 
 for (const item of navItems) {
@@ -63,102 +60,8 @@ const UPDATE_BUSY_STATES = new Set(['available', 'checking', 'downloading']);
 let updateReady = false;
 let updateSettings = { developerMode: false, updateChannel: 'stable' };
 
-// Key configuration templates replace the old plugin store.
-async function loadTemplateList() {
-  const status = document.querySelector('#template-status');
-  const list = document.querySelector('#template-list');
-  const deviceSelect = document.querySelector('#template-device');
-  const profileSelect = document.querySelector('#template-profile');
-  if (!list || !status || !deviceSelect || !profileSelect) return;
 
-  const devices = deckController?.devices || {};
-  const refreshProfiles = () => {
-    profileSelect.replaceChildren();
-    const device = devices[deviceSelect.value];
-    for (const [id, profile] of Object.entries(device?.profiles || {})) {
-      const option = document.createElement('option');
-      option.value = id;
-      option.textContent = profile.name || id;
-      profileSelect.append(option);
-    }
-  };
-  deviceSelect.replaceChildren();
-  for (const [id, device] of Object.entries(devices)) {
-    const option = document.createElement('option');
-    option.value = id;
-    option.textContent = device.name || id;
-    deviceSelect.append(option);
-  }
-  refreshProfiles();
-  deviceSelect.onchange = refreshProfiles;
 
-  status.dataset.state = 'working';
-  status.textContent = '加载模板…';
-  let templates = [];
-  try {
-    templates = await window.stream32.listTemplates();
-  } catch (error) {
-    status.dataset.state = 'error';
-    status.textContent = error.message;
-    return;
-  }
-
-  list.replaceChildren();
-  for (const template of templates) {
-    const card = document.createElement('article');
-    card.className = 'template-card';
-    const title = document.createElement('h3');
-    title.textContent = template.name;
-    const desc = document.createElement('p');
-    desc.className = 'helper';
-    desc.textContent = template.description;
-    const meta = document.createElement('span');
-    meta.className = 'template-meta';
-    meta.textContent = template.rows + '×' + template.cols + '  ·  ' + (template.keys?.length || 0) + ' 键  ·  ' + (template.source || '');
-    const load = document.createElement('button');
-    load.className = 'button button-secondary';
-    load.type = 'button';
-    load.textContent = '加载';
-    load.addEventListener('click', async () => {
-      if (!deviceSelect.value || !profileSelect.value) {
-        status.dataset.state = 'error';
-        status.textContent = '请先选择设备与配置组';
-        return;
-      }
-      const profile = devices[deviceSelect.value]?.profiles?.[profileSelect.value];
-      const page = profile?.pages?.[0];
-      if (!page) {
-        status.dataset.state = 'error';
-        status.textContent = '配置组没有页面';
-        return;
-      }
-      status.dataset.state = 'working';
-      status.textContent = '正在加载 ' + template.name + '…';
-      try {
-        await window.stream32.loadTemplate(
-          deviceSelect.value, profileSelect.value, template.id, page.rows, page.cols);
-        status.dataset.state = 'ready';
-        status.textContent = '已加载 ' + template.name + '，正在刷新…';
-        // Reload the deck registry the same way initialize() does, then
-        // repaint. There is no dedicated reloadDevice() method.
-        const registry = await window.stream32.listDecks();
-        deckController.devices = registry.devices;
-        deckController.renderAll();
-        await loadTemplateList();
-      } catch (error) {
-        status.dataset.state = 'error';
-        status.textContent = error.message;
-      }
-    });
-    card.append(title, desc, meta, load);
-    list.append(card);
-  }
-  status.dataset.state = 'ready';
-  status.textContent = templates.length + ' 个按键配置模板';
-}
-
-document.querySelector('#template-refresh')?.addEventListener('click', () => loadTemplateList());
-window.addEventListener('stream32-ready', () => loadTemplateList());
 
 function showUpdateStatus({ message, state }) {
   updateRow.dataset.state = state;
@@ -562,4 +465,3 @@ loadDisplaySettings().finally(() => {
       `Device setup failed: ${error instanceof Error ? error.message : error}`;
   });
 });
-loadTemplateList();
