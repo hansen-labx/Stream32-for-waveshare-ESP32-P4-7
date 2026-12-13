@@ -76,8 +76,30 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 		return map[string]any{"apps": []any{}}, nil
 
 	// ── 串口 ────────────────────────────────────────────────────────────
+	//
+	// 页面沿用 Electron 的两段式调用：先 selectSerialPort(id, '') 要列表，
+	// 外壳把列表通过 serial:port-list 事件推回去；用户选完后页面再调
+	// selectSerialPort(id, portId) 确认。串口数据本身走 Web Serial，
+	// 不经过这里。
 	case "selectSerialPort":
-		return listSerialPorts(), nil
+		requestID := stringArg(args, 0)
+		portID := stringArg(args, 1)
+
+		if portID == "" {
+			// 第一步：列出端口并推给页面
+			ports := s.serial.begin(requestID)
+
+			s.events.publish("serial:port-list", map[string]any{
+				"requestId": requestID,
+				"ports":     ports,
+			})
+
+			// 页面期待这个调用返回 true 表示「请求已受理」
+			return true, nil
+		}
+
+		// 第二步：确认选择
+		return s.serial.complete(requestID, portID), nil
 
 	// ── 焦点 ────────────────────────────────────────────────────────────
 	case "getFocusStatus":

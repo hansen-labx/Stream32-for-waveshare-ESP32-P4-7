@@ -63,6 +63,14 @@ type server struct {
 	store   *Store
 	logger  *log.Logger
 	mu      sync.Mutex
+
+	// events pushes asynchronous notifications to the page (serial port
+	// lists, focus changes, update status). The page used to get these over
+	// Electron IPC; Server-Sent Events replaces that.
+	events *eventHub
+
+	// serial coordinates the "pick a port" round trip with the page.
+	serial *serialBridge
 }
 
 func main() {
@@ -101,7 +109,13 @@ func main() {
 		return
 	}
 
-	srv := &server{store: store, web: webFS, logger: logger}
+	srv := &server{
+		store:  store,
+		web:    webFS,
+		logger: logger,
+		events: newEventHub(),
+		serial: newSerialBridge(),
+	}
 
 	if err := srv.listen(); err != nil {
 		fatal(logger, "cannot start local service: %v", err)
@@ -147,6 +161,7 @@ func (s *server) listen() error {
 
 		mux := http.NewServeMux()
 		mux.HandleFunc("/api/", s.handleAPI)
+		mux.HandleFunc("/events", s.handleEvents)
 		mux.HandleFunc("/", s.handleStatic)
 
 		go func() {
@@ -332,6 +347,10 @@ func openBrowser(url string) {
 	}
 }
 
+// newLogger writes to both the log file and stderr.
+//
+// stderr matters for diagnosis: when the log directory is redirected or
+// unwritable, the file stays silent and the only clue left is the console.
 func newLogger() (*log.Logger, func()) {
 	dir, err := configDir()
 
@@ -356,7 +375,7 @@ func newLogger() (*log.Logger, func()) {
 		return log.New(os.Stderr, "", log.LstdFlags), func() {}
 	}
 
-	logger := log.New(io.MultiWriter(file), "", log.LstdFlags)
+	logger := log.New(io.MultiWriter(file, os.Stderr), "", log.LstdFlags)
 	return logger, func() { file.Close() }
 }
 

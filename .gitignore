@@ -61,3 +61,5 @@ Desktop.ini
 # 否则会变成一份需要手工同步的重复代码。
 desktop/shell-go/dist/
 desktop/shell-go/web/
+
+desktop/src/renderer/page-settings.json

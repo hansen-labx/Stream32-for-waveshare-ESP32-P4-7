@@ -6,12 +6,13 @@
 // window.stream32 这一个对象访问原生能力。因此换掉 Electron 外壳时，
 // 只要在网页里塞进一个同形状的实现，渲染层一行都不用改。
 //
-// 这份文件有两个用途：
-//   1. 在浏览器里由 index.html 引入，接管 window.stream32
-//   2. 在 Electron 里不加载（那边 preload 已经提供了真实现）
+// 两类接口：
+//   - 请求-响应：POST /api/<method>，body 是参数数组
+//   - 事件推送：EventSource 订阅 /events，外壳随时往下推
 //
-// 调用约定：POST /api/<method>，body 是 JSON 数组（即原调用的参数表），
-// 返回 { ok: true, value } 或 { ok: false, error }。
+// 事件这部分不能省。页面靠 onSerialPortList 拿到串口列表，靠 onFocusChange
+// 跟踪前台应用，靠 onUpdateStatus 显示更新进度——只做请求-响应的话，
+// 串口永远列不出来，表现就是「连不上设备」。
 // ============================================================================
 (function () {
   'use strict';
@@ -88,7 +89,7 @@
     runStatusJsonCommand: 2,
     saveDeck: 2,
     saveDeckProfiles: 2,
-    selectSerialPort: 0,
+    selectSerialPort: 2,
     sendCompanionKeyPress: 3,
     setAutoStart: 1,
     setCompanionSettings: 1,
@@ -110,6 +111,104 @@
       api[method] = (...args) => call(method, args);
     }
   }
+
+  // ── 事件订阅 ──────────────────────────────────────────────────────────────
+  //
+  // 与 preload 的 onXxx(callback) 形状一致：调用即注册，返回取消函数。
+  // 底层是一条共享的 EventSource，避免每个订阅各开一条连接。
+
+  let source = null;
+  const listeners = new Map();
+
+  function ensureSource() {
+    if (source !== null) {
+      return;
+    }
+
+    source = new EventSource(`${BASE}/events`);
+
+    // 断线后 EventSource 会自动重连，这里不需要额外处理；
+    // 但要保证重连时不会重复注册监听。
+    source.onopen = () => {
+      // 连接建立后，让页面重新拉一次可能需要补的状态
+      emit('bridge:reconnected', {});
+    };
+
+    // 收到任一命名事件时分发给对应订阅者
+    for (const name of EVENT_NAMES) {
+      source.addEventListener(name, (message) => {
+        let data = null;
+
+        try {
+          data = JSON.parse(message.data);
+        } catch {
+          data = message.data;
+        }
+
+        emit(name, data);
+      });
+    }
+  }
+
+  function emit(name, payload) {
+    const set = listeners.get(name);
+
+    if (!set) {
+      return;
+    }
+
+    for (const callback of set) {
+      try {
+        callback(payload);
+      } catch (error) {
+        console.error(`listener for ${name} failed`, error);
+      }
+    }
+  }
+
+  function on(name, callback) {
+    ensureSource();
+
+    if (!listeners.has(name)) {
+      listeners.set(name, new Set());
+    }
+
+    listeners.get(name).add(callback);
+
+    // 与 preload 一致：返回取消订阅的函数
+    return () => {
+      const set = listeners.get(name);
+
+      if (set) {
+        set.delete(callback);
+      }
+    };
+  }
+
+  // 外壳可能推送的事件名，与 preload.js 的 onXxx 一一对应。
+  const EVENT_NAMES = [
+    'serial:port-list',
+    'focus:changed',
+    'focus:status',
+    'updater:status',
+    'power:lock-state',
+    'boards:download-progress',
+    'companion:key-state',
+    'companion:keys-clear',
+    'companion:status',
+  ];
+
+  api.onSerialPortList = (callback) => on('serial:port-list', callback);
+  api.onFocusChange = (callback) => on('focus:changed', callback);
+  api.onFocusStatus = (callback) => on('focus:status', callback);
+  api.onUpdateStatus = (callback) => on('updater:status', callback);
+  api.onMachineLockState = (callback) => on('power:lock-state', callback);
+  api.onBoardDownloadProgress = (callback) =>
+    on('boards:download-progress', callback);
+  api.onCompanionKeyState = (callback) => on('companion:key-state', callback);
+  api.onCompanionKeysClear = (callback) =>
+    on('companion:keys-clear', callback);
+  api.onCompanionStatus = (callback) => on('companion:status', callback);
 
   window.stream32 = api;
 })();

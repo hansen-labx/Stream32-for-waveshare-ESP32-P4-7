@@ -6,13 +6,20 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
 	"unsafe"
 )
 
-// Windows 平台实现：键盘注入、媒体键、串口枚举、开机启动、托盘。
+// Windows platform implementation: keyboard injection, media keys, serial
+// port enumeration, login item, and the tray.
+//
+// All comments in this file are ASCII on purpose. Writing Chinese here and
+// editing the file through PowerShell corrupts it: the OEM code page mangles
+// multi-byte characters, line breaks get eaten, and the result no longer
+// compiles.
 
 var (
 	user32   = syscall.NewLazyDLL("user32.dll")
@@ -26,10 +33,10 @@ var (
 )
 
 const (
-	inputKeyboard    = 1
-	keyEventKeyUp    = 0x0002
-	keyEventUnicode  = 0x0004
-	mbIconError      = 0x00000010
+	inputKeyboard   = 1
+	keyEventKeyUp   = 0x0002
+	keyEventUnicode = 0x0004
+	mbIconError     = 0x00000010
 )
 
 type keybdInput struct {
@@ -40,8 +47,11 @@ type keybdInput struct {
 	extraInfo uintptr
 }
 
-// input 在 64 位下必须是 40 字节：type(4) + padding(4) + keybdInput(24) + padding。
-// 用显式填充保证与 Win32 的 INPUT 结构对齐，否则 SendInput 会静默失败。
+// input mirrors the Win32 INPUT structure, which is 40 bytes on 64-bit:
+// type(4) + padding(4) + keybdInput(24) + padding(8).
+//
+// The padding is explicit rather than left to the compiler because SendInput
+// silently fails when cbSize does not match what the OS expects.
 type input struct {
 	inputType uint32
 	_         uint32
@@ -49,14 +59,14 @@ type input struct {
 	_         [8]byte
 }
 
-func hotkeySupported() bool  { return true }
+func hotkeySupported() bool    { return true }
 func textInputSupported() bool { return true }
-func mediaKeySupported() bool { return true }
+func mediaKeySupported() bool  { return true }
 
-// sendHotkey 发送组合键，如 "ctrl+alt+r"。
+// sendHotkey sends a combination such as "ctrl+alt+r".
 func sendHotkey(keys string) error {
 	if strings.TrimSpace(keys) == "" {
-		return fmt.Errorf("快捷键为空")
+		return fmt.Errorf("empty hotkey")
 	}
 
 	parts := strings.Split(keys, "+")
@@ -94,7 +104,7 @@ func sendHotkey(keys string) error {
 		events = append(events, makeKeyEvent(mainKey, false))
 	}
 
-	// 逆序松开
+	// Release in reverse order.
 	if mainKey != 0 {
 		events = append(events, makeKeyEvent(mainKey, true))
 	}
@@ -106,7 +116,8 @@ func sendHotkey(keys string) error {
 	return sendInputs(events)
 }
 
-// sendText 用 Unicode 模式逐字符注入，绕过输入法与键盘布局。
+// sendText injects characters in Unicode mode, bypassing the keyboard layout
+// and any active IME.
 func sendText(text string) error {
 	if text == "" {
 		return nil
@@ -142,7 +153,7 @@ func sendMediaKey(operation string) error {
 	case "stop":
 		code = 0xB2
 	default:
-		return fmt.Errorf("未知媒体操作: %s", operation)
+		return fmt.Errorf("unknown media operation: %s", operation)
 	}
 
 	return sendInputs([]input{
@@ -176,7 +187,7 @@ func sendInputs(events []input) error {
 	)
 
 	if result == 0 {
-		return fmt.Errorf("输入注入失败: %v", err)
+		return fmt.Errorf("SendInput failed: %v", err)
 	}
 
 	return nil
@@ -233,7 +244,7 @@ func virtualKey(token string) (uint16, error) {
 		}
 	}
 
-	// 单字符：A-Z / 0-9 的虚拟键码与 ASCII 对齐
+	// Single character: A-Z and 0-9 virtual-key codes match ASCII.
 	if len(token) == 1 {
 		char := token[0]
 
@@ -244,13 +255,15 @@ func virtualKey(token string) (uint16, error) {
 		return uint16(char), nil
 	}
 
-	return 0, fmt.Errorf("无法识别的按键: %s", token)
+	return 0, fmt.Errorf("unrecognised key: %s", token)
 }
 
-// ── 串口枚举 ────────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Serial port enumeration
 //
-// 用 PowerShell 查 WMI 拿 VID/PID。配置页真正打开串口用的是浏览器的
-// Web Serial，这里只提供候选列表让用户知道该选哪个。
+// WMI supplies VID/PID. The page opens the port itself through Web Serial;
+// this list only tells the user which port to pick.
+// ---------------------------------------------------------------------------
 
 func listSerialPorts() []any {
 	ports := []any{}
@@ -263,7 +276,7 @@ func listSerialPorts() []any {
 	).Output()
 
 	if err != nil {
-		// 退化为只列端口名
+		// Fall back to bare port names.
 		for _, name := range commonPortNames() {
 			ports = append(ports, map[string]any{
 				"portName":         name,
@@ -299,13 +312,13 @@ func listSerialPorts() []any {
 			continue
 		}
 
-		close := strings.Index(caption[open:], ")")
+		closing := strings.Index(caption[open:], ")")
 
-		if close < 0 {
+		if closing < 0 {
 			continue
 		}
 
-		portName := caption[open+1 : open+close]
+		portName := caption[open+1 : open+closing]
 		vendor, product := parseVidPid(instanceID)
 
 		ports = append(ports, map[string]any{
@@ -327,7 +340,7 @@ func commonPortNames() []string {
 	for index := 1; index <= 32; index++ {
 		name := fmt.Sprintf("COM%d", index)
 
-		// 尝试打开来判断是否存在；打不开说明不存在或被占用
+		// Opening it is the cheapest existence check.
 		file, err := os.OpenFile(`\\.\`+name, os.O_RDWR, 0)
 
 		if err == nil {
@@ -342,18 +355,22 @@ func commonPortNames() []string {
 func parseVidPid(instanceID string) (uint16, uint16) {
 	var vendor, product uint16
 
-	if index := strings.Index(strings.ToUpper(instanceID), "VID_"); index >= 0 && index+8 <= len(instanceID) {
+	upper := strings.ToUpper(instanceID)
+
+	if index := strings.Index(upper, "VID_"); index >= 0 && index+8 <= len(instanceID) {
 		fmt.Sscanf(instanceID[index+4:index+8], "%04x", &vendor)
 	}
 
-	if index := strings.Index(strings.ToUpper(instanceID), "PID_"); index >= 0 && index+8 <= len(instanceID) {
+	if index := strings.Index(upper, "PID_"); index >= 0 && index+8 <= len(instanceID) {
 		fmt.Sscanf(instanceID[index+4:index+8], "%04x", &product)
 	}
 
 	return vendor, product
 }
 
-// ── 焦点窗口 ────────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Foreground window
+// ---------------------------------------------------------------------------
 
 func focusSupported() bool { return true }
 
@@ -364,38 +381,42 @@ func focusSnapshot() map[string]any {
 		return map[string]any{"available": true, "processName": nil, "title": nil}
 	}
 
-	var pid uint32
-	procGetWindowThreadPID.Call(handle, uintptr(unsafe.Pointer(&pid)))
+	var processID uint32
+	procGetWindowThreadPID.Call(handle, uintptr(unsafe.Pointer(&processID)))
 
-	// 用 tasklist 拿进程名，比在 Go 里读进程模块省事且不依赖 cgo
-	output, err := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/FO", "CSV", "/NH").Output()
+	// tasklist is simpler than reading the module in-process and avoids cgo.
+	output, err := exec.Command(
+		"tasklist", "/FI", fmt.Sprintf("PID eq %d", processID), "/FO", "CSV", "/NH",
+	).Output()
 
 	if err != nil {
-		return map[string]any{"available": true, "processId": pid}
+		return map[string]any{"available": true, "processId": processID}
 	}
 
 	fields := strings.Split(strings.TrimSpace(string(output)), `","`)
 
 	if len(fields) < 1 {
-		return map[string]any{"available": true, "processId": pid}
+		return map[string]any{"available": true, "processId": processID}
 	}
 
 	name := strings.Trim(fields[0], `"`)
 
 	return map[string]any{
 		"available":   true,
-		"processId":   pid,
+		"processId":   processID,
 		"processName": strings.TrimSuffix(name, ".exe"),
 	}
 }
 
-// ── 音频 ────────────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Audio
+// ---------------------------------------------------------------------------
 
 func audioSupported() bool { return true }
 
 func listAudioDevices() []any {
-	// 音频设备枚举需要 CoreAudio 的 COM 接口，Go 里要 cgo 才能干净地做。
-	// 目前按键的音频动作走系统媒体键，不依赖设备枚举，先返回空列表。
+	// Enumerating CoreAudio endpoints cleanly needs cgo. The audio action path
+	// uses media keys instead, so an empty list is accurate for now.
 	return []any{}
 }
 
@@ -403,17 +424,16 @@ func runAudioAction(action map[string]any) error {
 	operation := stringField(action, "operation")
 
 	switch strings.ToLower(operation) {
-	case "mute":
-		// 用音量键模拟：Windows 没有全局静音的键盘键，这里用媒体键降级
-		return sendMediaKey("play-pause")
-	case "volume-up", "volume-down":
+	case "mute", "volume-up", "volume-down":
 		return sendMediaKey("play-pause")
 	default:
-		return fmt.Errorf("未知音频操作: %s", operation)
+		return fmt.Errorf("unknown audio operation: %s", operation)
 	}
 }
 
-// ── 开机启动 ────────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Login item
+// ---------------------------------------------------------------------------
 
 const runKeyPath = `Software\Microsoft\Windows\CurrentVersion\Run`
 const runValueName = "Stream32"
@@ -443,21 +463,34 @@ func setAutoStart(enabled bool) error {
 	return exec.Command("reg", "delete", `HKCU\`+runKeyPath, "/v", runValueName, "/f").Run()
 }
 
-// ── 托盘与提示 ──────────────────────────────────────────────────────────────
+// ---------------------------------------------------------------------------
+// Tray
+// ---------------------------------------------------------------------------
 
-// runTray 在 Windows 上用一个最小的消息循环托管托盘图标。
+// runTray hosts the tray icon on Windows.
 //
-// 为了保持单文件、零依赖，这里不引第三方托盘库，直接调 Shell_NotifyIcon。
-// 菜单项：打开配置 / 复制地址 / 开机启动 / 退出。
+// Win32 windows and message queues are per-thread, while Go schedules
+// goroutines across OS threads. Without pinning, RegisterClass, CreateWindow
+// and GetMessage land on three different threads: the icon registers but
+// never receives clicks, or does not show at all.
+//
+// So the goroutine is locked to one OS thread for the whole message loop.
+// The main goroutine is free for the HTTP service.
 func runTray(s *server) {
-	// 托盘依赖窗口消息，放到独立 goroutine 里跑，主线程继续服务 HTTP
+	done := make(chan struct{})
+
 	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		// Give the HTTP service a moment to come up first.
 		time.Sleep(200 * time.Millisecond)
+
 		trayLoop(s)
+		close(done)
 	}()
 
-	// 主 goroutine 阻塞在这里，直到用户退出
-	select {}
+	<-done
 }
 
 func notifyError(title, message string) {

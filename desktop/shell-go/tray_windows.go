@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"unsafe"
 )
@@ -125,7 +126,8 @@ var (
 	trayVisible bool
 )
 
-// trayLoop 建立隐藏窗口并进入消息循环，直到用户选择退出。
+// trayLoop creates the hidden window and runs the message loop until the
+// user picks Quit.
 func trayLoop(s *server) {
 	trayServer = s
 
@@ -141,11 +143,15 @@ func trayLoop(s *server) {
 		className: className,
 	}
 
-	procRegisterClass.Call(uintptr(unsafe.Pointer(&wc)))
+	if result, _, err := procRegisterClass.Call(uintptr(unsafe.Pointer(&wc))); result == 0 {
+		// Class already registered is harmless; anything else means the
+		// tray cannot work, so say so instead of failing silently.
+		s.logger.Printf("RegisterClassEx failed: %v", err)
+	}
 
 	title, _ := syscall.UTF16PtrFromString("Stream32")
 
-	hwnd, _, _ := procCreateWindow.Call(
+	hwnd, _, err := procCreateWindow.Call(
 		0,
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(title)),
@@ -154,64 +160,84 @@ func trayLoop(s *server) {
 	)
 
 	if hwnd == 0 {
-		s.logger.Printf("托盘窗口创建失败，改为纯后台运行")
-		// 没有托盘也要让服务继续跑
+		s.logger.Printf("CreateWindowEx failed: %v (tray unavailable, running headless)", err)
 		select {}
 	}
 
 	trayHwnd = hwnd
-	addTrayIcon()
+	addTrayIcon(s)
 
-	// 消息循环
-	var msg msgStruct
+	// Message loop.
+	var message msgStruct
 
 	for {
 		result, _, _ := procGetMessage.Call(
-			uintptr(unsafe.Pointer(&msg)), 0, 0, 0,
+			uintptr(unsafe.Pointer(&message)), 0, 0, 0,
 		)
 
 		if int32(result) <= 0 {
 			break
 		}
 
-		procTranslateMsg.Call(uintptr(unsafe.Pointer(&msg)))
-		procDispatchMsg.Call(uintptr(unsafe.Pointer(&msg)))
+		procTranslateMsg.Call(uintptr(unsafe.Pointer(&message)))
+		procDispatchMsg.Call(uintptr(unsafe.Pointer(&message)))
 	}
 }
 
-func addTrayIcon() {
+// addTrayIcon registers the icon with the shell and logs the outcome.
+//
+// Shell_NotifyIcon returns 0 on failure, which is easy to miss: the process
+// keeps running and serving the page while no icon ever appears. Logging the
+// result turns that into something diagnosable.
+func addTrayIcon(s *server) {
 	trayData = notifyIconData{
 		windowHandle:    trayHwnd,
 		id:              1,
 		flags:           nifMessage | nifIcon | nifTip,
 		callbackMessage: trayCallbackMessage,
-		iconHandle:      loadAppIcon(),
+		iconHandle:      loadAppIcon(s),
 	}
 
 	trayData.size = uint32(unsafe.Sizeof(trayData))
 
-	tip, _ := syscall.UTF16FromString("Stream32 — 双击打开配置")
+	tip, _ := syscall.UTF16FromString("Stream32 - double-click to open")
 	copy(trayData.tip[:], tip)
 
-	procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&trayData)))
+	result, _, err := procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&trayData)))
+
+	if result == 0 {
+		s.logger.Printf("Shell_NotifyIcon(NIM_ADD) failed: %v", err)
+		trayVisible = false
+		return
+	}
+
 	trayVisible = true
+	s.logger.Printf("tray icon registered")
 }
 
-// loadAppIcon 优先用同目录的 icon.ico，找不到就用系统默认图标。
-func loadAppIcon() uintptr {
-	if executable, err := os.Executable(); err == nil {
-		iconPath := executable[:len(executable)-len("Stream32.exe")] + "icon.ico"
-		pathPtr, _ := syscall.UTF16PtrFromString(iconPath)
+// loadAppIcon prefers icon.ico next to the executable and falls back to the
+// generic application icon.
+func loadAppIcon(s *server) uintptr {
+	executable, err := os.Executable()
 
-		handle, _, _ := procLoadImage.Call(
-			0,
-			uintptr(unsafe.Pointer(pathPtr)),
-			imageIcon, 0, 0,
-			lrLoadFromFile,
-		)
+	if err == nil {
+		iconPath := filepath.Join(filepath.Dir(executable), "icon.ico")
 
-		if handle != 0 {
-			return handle
+		if _, statErr := os.Stat(iconPath); statErr == nil {
+			pathPtr, _ := syscall.UTF16PtrFromString(iconPath)
+
+			handle, _, _ := procLoadImage.Call(
+				0,
+				uintptr(unsafe.Pointer(pathPtr)),
+				imageIcon, 0, 0,
+				lrLoadFromFile,
+			)
+
+			if handle != 0 {
+				return handle
+			}
+
+			s.logger.Printf("could not load %s, using the default icon", iconPath)
 		}
 	}
 
