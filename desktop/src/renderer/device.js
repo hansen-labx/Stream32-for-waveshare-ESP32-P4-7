@@ -184,7 +184,55 @@ class DeviceController {
     await this.refreshResidentStatus();
   }
 
+  // 把常驻串口连接注册成 deck session。
+  // ResidentSession 提供与 Web Serial 会话相同的 send/hello 形状，
+  // deck-runtime 无需区分两者。
+  async attachResidentSession(hello) {
+    if (!hello?.deviceId || !this.deckRuntime) {
+      return;
+    }
+
+    // 已经有该设备的会话就不重复挂载
+    if (this.deckRuntime.sessions?.has(hello.deviceId)) {
+      return;
+    }
+
+    const SessionClass = window.ResidentSession;
+
+    if (!SessionClass) {
+      this.appendLog?.('常驻会话适配器未加载');
+      return;
+    }
+
+    const session = new SessionClass({ api: this.api, hello });
+    session.handshakeComplete = true;
+
+    this.deckRuntime.attachSession(session, this.boards.get(hello.boardId));
+    this.appendLog?.(`已挂载常驻会话 ${hello.deviceId}`);
+  }
+
   async initialize() {
+    // 常驻串口握手成功 -> 注册成 deck session。
+    // 板子由后台进程持有，页面只是配置界面，但布局/切页仍然要从页面发出。
+    this.api?.onSerialHello?.((hello) => {
+      this.attachResidentSession(hello).catch((error) => {
+        this.appendLog?.(`常驻会话挂载失败: ${error.message}`);
+      });
+    });
+
+    // 启动时如果已经连上（常驻进程比页面早启动），补挂一次。
+    this.api?.serialStatus?.().then((status) => {
+      if (status?.connected) {
+        this.attachResidentSession({
+          boardId: status.boardId,
+          deviceId: status.deviceId,
+          firmwareVersion: status.firmwareVersion,
+          protocol: status.protocol || 1,
+          type: 'hello',
+        }).catch(() => {});
+      }
+    }).catch(() => {});
+
     // 常驻串口状态最先处理：它不依赖板卡目录或 USB 授权，任何一步失败
     // 都不该让连接状态一直停在初始文案。
     this.api?.onSerialStatus?.((status) => {

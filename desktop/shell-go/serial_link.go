@@ -195,6 +195,20 @@ func (l *serialLink) Write(data []byte) (int, error) {
 	l.writeMu.Lock()
 	defer l.writeMu.Unlock()
 
+	// 记录下发类型但不打印全文：layout 可能很长，图片更是几 KB 的 base64。
+	// 「页面切了配置组但屏幕没变」这类问题，靠这一行就能看出是页面没发、
+	// 还是发了板子没执行。
+	if l.logger != nil {
+		preview := string(data)
+
+		if len(preview) > 60 {
+			preview = preview[:60] + "…"
+		}
+
+		l.logger.Printf("[serial] -> 板子 %d 字节: %s",
+			len(data), strings.SplitN(preview, "\n", 2)[0])
+	}
+
 	return port.Write(data)
 }
 
