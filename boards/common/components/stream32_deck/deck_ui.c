@@ -98,6 +98,11 @@ static lv_obj_t *s_cells[DECK_MAX_KEYS];
 static int s_cell_count;
 static uint8_t s_cell_rows;
 static uint8_t s_cell_cols;
+// True only while s_cells[] still points at live objects on s_cell_screen.
+// Anything that recreates the screen or cleans it must clear this, otherwise
+// reuse would call lv_obj_clean() on freed objects and fault.
+static bool s_cells_valid;
+static lv_obj_t *s_cell_screen;
 
 
 static bool s_consume_touch;
@@ -112,6 +117,7 @@ static lv_obj_t *s_modal_return_screen;
 
 static void build_page(uint8_t page_index);
 static void build_page_locked(uint8_t page_index);
+static void deck_cells_invalidate(void);
 
 static bool overlays_active(void)
 {
@@ -247,6 +253,7 @@ bool deck_ui_clear_overlays(void)
     if (rebuild && s_deck_screen != NULL) {
         /* Detach every LVGL image descriptor before freeing its pixels. */
         lv_obj_clean(s_deck_screen);
+        deck_cells_invalidate();
     }
 
     for (int page = 0; page < DECK_MAX_PAGES; page++) {
@@ -267,6 +274,17 @@ bool deck_ui_clear_overlays(void)
 
     bsp_display_unlock();
     return true;
+}
+
+/* Drops the cached key objects. Call this whenever the screen contents are
+   cleared by anything other than build_page_locked itself, otherwise the
+   next rebuild treats a freed pointer as reusable and faults. */
+static void deck_cells_invalidate(void)
+{
+    memset(s_cells, 0, sizeof(s_cells));
+    s_cells_valid = false;
+    s_cell_count = 0;
+    s_cell_screen = NULL;
 }
 
 static void build_page_locked(uint8_t page_index)
@@ -311,13 +329,15 @@ static void build_page_locked(uint8_t page_index)
        existing objects in place has nothing to flicker. */
     const int cell_total = page->rows * page->cols;
     const bool reuse_grid =
+        s_cells_valid &&
+        s_cell_screen == s_deck_screen &&
         s_cell_count == cell_total &&
         s_cell_rows == page->rows &&
         s_cell_cols == page->cols;
 
     if (!reuse_grid) {
         lv_obj_clean(s_deck_screen);
-        s_cell_count = 0;
+        deck_cells_invalidate();
     }
 
     s_visible_page = page_index;
@@ -343,13 +363,23 @@ static void build_page_locked(uint8_t page_index)
                (label / artwork) is rebuilt. Swapping text repaints a couple
                of small areas instead of the whole grid. */
             cell = s_cells[index];
-            lv_obj_clean(cell);
+
+            if (cell == NULL) {
+                /* Defensive: a NULL here means the cache is stale. Fall back
+                   to a full rebuild rather than cleaning a bad pointer. */
+                cell = lv_obj_create(s_deck_screen);
+                s_cells[index] = cell;
+            } else {
+                lv_obj_clean(cell);
+            }
         } else {
             cell = lv_obj_create(s_deck_screen);
             s_cells[index] = cell;
             s_cell_count = cell_total;
             s_cell_rows = page->rows;
             s_cell_cols = page->cols;
+            s_cell_screen = s_deck_screen;
+            s_cells_valid = true;
         }
 
         lv_obj_set_size(cell, key_px, key_px);
@@ -761,6 +791,7 @@ const char *deck_ui_apply_key_update(
     if (rebuild && s_deck_screen != NULL) {
         /* The current descriptor may point at overlay->image. */
         lv_obj_clean(s_deck_screen);
+        deck_cells_invalidate();
     }
 
     if (overlay->image != NULL && overlay->image != parsed.image) {
@@ -848,6 +879,7 @@ const char *deck_ui_commit_image(
     if (rebuild && s_deck_screen != NULL) {
         /* Stop LVGL from reading the old image before replacing it. */
         lv_obj_clean(s_deck_screen);
+        deck_cells_invalidate();
     }
 
     if (overlay->image != NULL) {
