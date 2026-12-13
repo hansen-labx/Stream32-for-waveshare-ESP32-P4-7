@@ -280,21 +280,78 @@ func launchApp(action map[string]any) error {
 		return errors.New("启动动作缺少目标")
 	}
 
+	// 用户填的命令可能长这样（都是从桌面快捷方式里抄来的真实值）：
+	//   %windir%\system32\notepad.exe
+	//   "C:\Program Files\Google\Chrome\Application\chrome.exe" --arg
+	// 直接交给 exec.Command 会分别因为「环境变量没展开」和「引号+参数被当成
+	// 一个文件名」而失败 —— 表现就是按了键没反应。
+	target = os.ExpandEnv(strings.TrimSpace(target))
+
+	program, programArgs := splitCommandLine(target)
+
 	args := stringField(action, "args")
 
-	var command *exec.Cmd
-
 	if args != "" {
-		command = exec.Command(target, strings.Fields(args)...)
-	} else {
-		command = exec.Command(target)
+		programArgs = append(programArgs, strings.Fields(args)...)
 	}
 
-	if cwd := stringField(action, "cwd"); cwd != "" {
-		command.Dir = cwd
+	// 路径确实存在才直接启动；否则交给系统 shell 解析
+	// （能处理 PATH 里的命令、.lnk 快捷方式、以及带空格的路径）。
+	if _, statErr := os.Stat(program); statErr == nil {
+		command := exec.Command(program, programArgs...)
+
+		if cwd := stringField(action, "cwd"); cwd != "" {
+			command.Dir = cwd
+		}
+
+		return command.Start()
 	}
 
-	return command.Start()
+	return launchViaShell(target, args, stringField(action, "cwd"))
+}
+
+// splitCommandLine 把 "路径" 参数... 拆成可执行文件和参数。
+//
+// 规则：以引号开头时取到配对的收尾引号为止，其余按空格切分；没有引号时
+// 整串当可执行文件，参数由调用方另行提供。
+func splitCommandLine(line string) (string, []string) {
+	trimmed := strings.TrimSpace(line)
+
+	if strings.HasPrefix(trimmed, `"`) {
+		rest := trimmed[1:]
+
+		if end := strings.Index(rest, `"`); end >= 0 {
+			program := rest[:end]
+			tail := strings.TrimSpace(rest[end+1:])
+
+			if tail == "" {
+				return program, nil
+			}
+
+			return program, strings.Fields(tail)
+		}
+
+		// 引号没配对上：把引号去掉当路径用
+		return rest, nil
+	}
+
+	// 没有引号但路径里带空格、且确实存在 —— 整串就是路径
+	if _, err := os.Stat(trimmed); err == nil {
+		return trimmed, nil
+	}
+
+	fields := strings.Fields(trimmed)
+
+	if len(fields) <= 1 {
+		return trimmed, nil
+	}
+
+	// 首段是存在的文件就当成「程序 + 参数」
+	if _, err := os.Stat(fields[0]); err == nil {
+		return fields[0], fields[1:]
+	}
+
+	return trimmed, nil
 }
 
 func runCommand(action map[string]any) error {

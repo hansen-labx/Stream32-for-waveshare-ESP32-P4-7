@@ -1736,6 +1736,22 @@ class DeckController {
     });
   }
 
+  // 让板子重建当前页。固件收到 layout 只暂存，必须再来一条 page 才会重绘；
+  // 保存按键后漏掉这一步，就会出现「新按键要切页才显示」。
+  async commitPageToDevice(page) {
+    if (!Number.isInteger(page)) {
+      return;
+    }
+
+    try {
+      await this.api.serialWrite(
+        JSON.stringify({ type: 'page', index: page }),
+      );
+    } catch (error) {
+      this.setSyncStatus(`提交到板子失败: ${error.message}`, 'error');
+    }
+  }
+
   async persistProfile(deviceId, profileId = this.selectedProfileId(deviceId)) {
     const profile = this.profileFor(deviceId, profileId);
 
@@ -1748,7 +1764,16 @@ class DeckController {
         await this.api.saveDeck(deviceId, profileId, profile);
     } catch (error) {
       this.setSyncStatus(`Could not save the deck: ${error.message}`, 'error');
+      return;
     }
+
+    // 配置已落盘；再让板子重建当前页，新按键才会立刻出现。
+    const page =
+      deviceId === this.selectedDeviceId && profileId === this.selectedProfileId()
+        ? this.selectedPage
+        : profile.activePage;
+
+    await this.commitPageToDevice(page);
   }
 
   // A deck installed from the community gallery lands exactly like an imported

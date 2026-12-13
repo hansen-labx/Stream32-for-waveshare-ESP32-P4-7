@@ -297,6 +297,16 @@ func (l *serialLink) handleLine(line string) {
 
 	messageType, _ := message["type"].(string)
 
+	// 除了按键按下，固件还会回 layout-ack / image-ack / page / clean 等
+	// 确认消息。页面发完消息要等这些 ack 才算成功 —— 之前这里只处理了
+	// hello/press/error，其余全部丢弃，于是页面永远等不到确认，报
+	// "The device did not acknowledge in time."。
+	//
+	// 所以默认把每条消息都转给页面（事件名带原始类型），页面按类型分发。
+	if l.events != nil && messageType != "hello" {
+		l.events.publish("serial:message", message)
+	}
+
 	switch messageType {
 	case "hello":
 		l.onHello(message)

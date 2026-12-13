@@ -196,6 +196,7 @@
     'serial:status',
     'serial:hello',
     'serial:press',
+    'serial:message',
     'focus:changed',
     'focus:status',
     'updater:status',
@@ -210,6 +211,8 @@
   api.onSerialStatus = (callback) => on('serial:status', callback);
   api.onSerialHello = (callback) => on('serial:hello', callback);
   api.onSerialPress = (callback) => on('serial:press', callback);
+  // 固件的全部上行消息（含 layout-ack / image-ack 等确认）
+  api.onSerialMessage = (callback) => on('serial:message', callback);
   api.onFocusChange = (callback) => on('focus:changed', callback);
   api.onFocusStatus = (callback) => on('focus:status', callback);
   api.onUpdateStatus = (callback) => on('updater:status', callback);

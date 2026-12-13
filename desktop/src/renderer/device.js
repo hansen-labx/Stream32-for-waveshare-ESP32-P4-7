@@ -206,12 +206,31 @@ class DeviceController {
 
     const session = new SessionClass({ api: this.api, hello });
     session.handshakeComplete = true;
+    this.residentSession = session;
 
     this.deckRuntime.attachSession(session, this.boards.get(hello.boardId));
     this.appendLog?.(`已挂载常驻会话 ${hello.deviceId}`);
   }
 
   async initialize() {
+    // 固件上行消息（layout-ack / image-ack / page / clean 等）统一交给
+    // deck-runtime 处理。之前这些消息只到常驻进程就被丢弃了，页面发完
+    // 消息永远等不到确认 —— 新增按键时报
+    // "The device did not acknowledge in time."，且新按键不出现。
+    this.api?.onSerialMessage?.((message) => {
+      const session = this.residentSession;
+
+      if (!session || !message?.type || !this.deckRuntime) {
+        return;
+      }
+
+      try {
+        this.deckRuntime.handleDeviceMessage(session, message);
+      } catch (error) {
+        this.appendLog?.(`处理板子消息失败: ${error.message}`);
+      }
+    });
+
     // 常驻串口握手成功 -> 注册成 deck session。
     // 板子由后台进程持有，页面只是配置界面，但布局/切页仍然要从页面发出。
     this.api?.onSerialHello?.((hello) => {
