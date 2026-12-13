@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "bsp/cjk_fonts.h"
 #include "bsp/esp-bsp.h"
 #include "cJSON.h"
 #include "deck_layout.h"
@@ -557,7 +558,9 @@ static void create_self_test_ui(void)
     lv_obj_t *title = lv_label_create(screen);
     lv_label_set_text(title, "Stream32");
     lv_obj_set_style_text_color(title, lv_color_hex(0xffad22), LV_PART_MAIN);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_28, LV_PART_MAIN);
+    /* The 28px Montserrat face was dropped to save flash; the embedded CJK
+       font already carries the Latin glyphs at a comparable size. */
+    lv_obj_set_style_text_font(title, &font_sc_20, LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 40);
 
     connection_label = lv_label_create(screen);

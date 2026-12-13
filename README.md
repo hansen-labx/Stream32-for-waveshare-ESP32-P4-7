@@ -42,7 +42,50 @@
 > [!NOTE]
 > 本改造已在实机跑通：编译、启动、屏幕显示（含全量汉字）、触摸输入、布局下发与按键回报均验证通过。
 > 桌面端已中文化（运行时翻译层）并重做了界面，社区 deck 已改为跨板可装。
-> **每个 Release 同时提供三平台 App 安装包与本板固件镜像**，见下方[下载与安装](#下载与安装普通用户看这里)。
+> **每个 Release 同时提供三平台 App 与本板固件镜像**，见下方[下载与安装](#下载与安装普通用户看这里)。
+
+## 2.0 做了什么
+
+### 换了外壳，体积降到约 1/18
+
+原来用 Electron 做外壳，光运行时就有 168 MB，整个安装目录 275 MB。而配置界面本来就是普通网页——它只通过 `window.stream32` 这一个对象跟原生打交道。
+
+所以把外壳换成 Go 写的单文件程序：
+
+| | 1.x（Electron） | 2.0（Go） |
+| --- | --- | --- |
+| 安装后占用 | 275 MB | **约 14 MB** |
+| 进程数 | 6~8 个 | **1 个** |
+| Windows / macOS / Linux | 三套产物各 90~110 MB | **同一份源码编译，各约 14 MB** |
+| 启动到能用 | 3~5 秒 | 1 秒内 |
+
+外壳只负责三件事：起一个只监听本机的 HTTP 服务、把配置页发给浏览器、在托盘放个图标。**串口不经过它**——浏览器原生支持 Web Serial，配置页直接和板子通信，所以不需要任何驱动或权限处理。
+
+双击托盘图标，或右键选「打开配置」，就会在默认浏览器里打开配置页。Chrome、Edge、Firefox 都行。
+
+### 兼容旧配置
+
+外壳换掉了，但数据格式没动：`%APPDATA%\stream32-desktop\decks.json` 和 `settings.json` 与 1.x 完全一致。升级后之前编排的页面、按键、设备昵称都还在，不用重配。
+
+### 界面重做
+
+- 按键网格原来固定 48vh 高、网格居中，左右各空出 300 多像素；现在撑满可用高度，1024×600 的屏能吃满
+- 按键文字原来固定 0.68rem + 单行省略，10 列时格子只有 40px，文字被挤出圆角；现在字号跟着格子缩放（`cqi` 单位），最多折两行
+- 配色从琥珀换成青绿，卡片、按钮、焦点环、滚动条统一重画
+
+### 固件瘦身
+
+- 编译选项从「按速度优化」改为「按体积优化」，断言去掉文件行号文本
+- LVGL 自带 Montserrat 字体只保留 20px（界面文字全部走内嵌中文字体，其余字号没有地方会用到）
+- 日志级别从 INFO 降到 WARN
+
+镜像从 3.77 MB 降到 3.59 MB。这块板 app 分区有 21 MB，体积不是瓶颈，所以**没有为了省几百 KB 去砍功能**。
+
+### 还没做的
+
+- **Wi-Fi 连板子**。这块板的 Wi-Fi 6 来自板载的 ESP32-C6（通过 SDIO 连 P4），P4 自己没有射频。要走通需要给 C6 单独写固件做网络协处理器，工作量比这次重构还大，暂时没做。目前连板子仍然走 USB。
+- **macOS / Linux 的托盘**。跨平台托盘要各自的 GUI 框架，为了保持单文件零依赖，非 Windows 平台目前是后台常驻 + 浏览器书签访问。
+- **非 Windows 的快捷键与文本输入**。需要各平台的输入注入机制，目前只有 Windows 实现了，其他平台用「启动程序 / 打开网址」不受影响。
 
 ## 故障判别（刷完黑屏先看这里）
 
@@ -79,7 +122,7 @@ I (959) main_task: Returned from app_main()
 | 板上文字 | 仅拉丁字符 | **全量汉字 20992 字**（20px） |
 | 社区 deck | 仅限同板卡 | **跨板可装**，只按 deck 定义的格子铺 |
 | Flash 利用 | 16 MB / 32 MB | **32 MB 全部用上** |
-| Electron | 43 | 28（兼容 Windows 10 LTSC 2021） |
+| 桌面外壳 | Electron（275 MB） | **Go 单文件（约 14 MB）**，三平台同源 |
 
 ## 下载与安装（普通用户看这里）
 
@@ -87,19 +130,24 @@ I (959) main_task: Returned from app_main()
 
 ### 第一步：下载对应系统的 App
 
-| 你的系统 | 下载这个文件 |
-| --- | --- |
-| **Windows** | `Stream32.Waveshare.P4.7-1.15.0-x64-Setup.exe`（安装版，推荐）<br>`Stream32.Waveshare.P4.7-1.15.0-x64-Portable.exe`（免安装，双击即用） |
-| **macOS** | `Stream32.Waveshare.P4.7-1.15.0-x64.dmg` |
-| **Linux** | `Stream32.Waveshare.P4.7-1.15.0-x86_64.AppImage`（`chmod +x` 后直接运行）<br>`Stream32.Waveshare.P4.7-1.15.0-amd64.deb`（`sudo dpkg -i` 安装） |
+| 你的系统 | 下载这个文件 | 体积 |
+| --- | --- | --- |
+| **Windows** | `Stream32-windows-x64.exe` | 约 14 MB |
+| **macOS（Intel）** | `Stream32-macos-x64` | 约 14 MB |
+| **macOS（Apple 芯片）** | `Stream32-macos-arm64` | 约 13 MB |
+| **Linux** | `Stream32-linux-x64` | 约 14 MB |
 
-（把 `1.15.0` 换成你下载到的那一版即可。）
+**没有安装程序，就是一个可执行文件。** 下载后：
 
-> [!NOTE]
-> 安装包未做代码签名，Windows 的 SmartScreen 和 macOS 的 Gatekeeper 会提示「未知开发者」。
-> Windows 点「更多信息 → 仍要运行」；macOS 右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里放行。
+- **Windows**：放到任意目录，双击即可。程序常驻托盘，双击托盘图标打开配置页。
+- **macOS**：`chmod +x Stream32-macos-arm64` 后双击。首次运行会被 Gatekeeper 拦住，右键 →「打开」，或到「系统设置 → 隐私与安全性」放行。
+- **Linux**：`chmod +x Stream32-linux-x64 && ./Stream32-linux-x64`。程序会打印配置页地址，用浏览器打开即可。
 
-装好后先别急着打开 App，先把板子固件刷进去。
+> [!IMPORTANT]
+> **配置界面在浏览器里，不在独立窗口里。** 这样串口才能用——浏览器原生支持 Web Serial，网页可以直接和板子通信。
+> 需要 Chrome / Edge / Firefox 等支持 Web Serial 的浏览器（Chrome 89+、Edge 89+）。
+
+装好后先别急着打开，先把板子固件刷进去。
 
 ### 第二步：下载并刷写板子固件
 
@@ -159,19 +207,30 @@ cd desktop
 npm run dist -- --win --x64
 ```
 
+### 外壳（Go）
+
+```bash
+cd desktop/shell-go
+go run ./tools all      # 交叉编译三平台，产物在 dist/
+go run ./tools build    # 只编当前平台
+```
+
+构建脚本会先把 `desktop/src/renderer` 复制到 `shell-go/web/`，再编译——
+配置页是嵌进可执行文件里的，不需要额外文件。
+
 ## 发布新版本
 
-推一个形如 `v1.15.0` 的 tag 即可，`.github/workflows/release.yml` 会：
+推一个形如 `v2.0.0` 的 tag 即可，`.github/workflows/release.yml` 会：
 
-1. 校验 tag 与 `desktop/package.json` 的 version 一致（electron-updater 靠这个判断版本）
-2. 在 Windows / macOS / Linux 三个平台各构建一份 App
+1. 校验 tag 与版本号一致
+2. 用 Go 交叉编译三平台外壳
 3. 用 ESP-IDF 编译板子固件并合并成单一镜像
 4. 把全部产物发布到同一个 Release
 
 ```bash
 # 改完版本号后
-git tag v1.16.0
-git push github v1.16.0
+git tag v2.1.0
+git push github v2.1.0
 ```
 
 ## 支持的硬件

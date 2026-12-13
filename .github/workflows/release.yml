@@ -1,11 +1,10 @@
 name: Release
 
 # One release carries both halves of the product:
-#   - desktop installers, built natively on each OS
-#   - board firmware image, built with ESP-IDF and merged to flash at 0x0
+#   - the Go shell, cross-compiled for Windows / macOS / Linux
+#   - the board firmware, built with ESP-IDF and merged to flash at 0x0
 #
-# Trigger: pushing a tag like "v1.15.0".
-# Mirrors the upstream project's layout so users get one download page.
+# Trigger: pushing a tag like "v2.0.0".
 
 on:
   push:
@@ -14,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to publish, e.g. v1.15.0"
+        description: "Existing tag to publish, e.g. v2.0.0"
         required: true
 
 concurrency:
@@ -32,9 +31,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      # The tag drives electron-updater: it compares the running app version
-      # against the release tag, so they must agree exactly.
-      - name: Match package version to tag
+      # The tag is what the in-app update check compares against, so the two
+      # must agree exactly.
+      - name: Match version to tag
         working-directory: desktop
         env:
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -48,98 +47,55 @@ jobs:
             }
           "
 
-  desktop:
-    name: Desktop (${{ matrix.platform }})
+  shell:
+    name: Shell
     needs: validate-version
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: Windows
-            os: windows-latest
-            target: win
-          - platform: macOS
-            os: macos-latest
-            target: mac
-          - platform: Linux
-            os: ubuntu-latest
-            target: linux
-
-    defaults:
-      run:
-        working-directory: desktop
-
-    env:
-      # Builds are unsigned; skip the certificate hunt so packaging does not
-      # fail looking for one.
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
+    runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          # Matches pnpm-workspace.yaml, which is what sets nodeLinker=hoisted.
-          version: 11
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
 
-      # --ignore-scripts on purpose. pnpm 10+ blocks dependency install
-      # scripts, and in CI that block is a hard error
-      # (ERR_PNPM_IGNORED_BUILDS). Nothing here actually needs them:
-      #   - esbuild ships its platform binary as an optional dependency,
-      #     not via a postinstall script
-      #   - Electron's runtime is fetched explicitly by the next step
-      #
-      # hoisted (set in pnpm-workspace.yaml) matters twice: Electron's main
-      # process must require() transitive deps such as fs-extra, and
-      # electron-builder must be able to walk every dependency at pack time.
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+      # The config page is bundled by esbuild before the Go build embeds it.
+      - name: Build the config page
+        working-directory: desktop
+        run: |
+          npm ci --ignore-scripts
+          node tools/generate-icon-names.js
+          npx esbuild src/renderer/renderer.js --bundle --platform=browser \
+            --format=iife --target=chrome120 \
+            --outfile=src/renderer/renderer.bundle.js
 
-      - name: Fetch the Electron runtime
-        run: node node_modules/electron/install.js
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+          cache-dependency-path: desktop/shell-go/go.sum
 
-      - name: Build release artifacts
-        run: pnpm exec electron-builder --${{ matrix.target }} --x64 --publish never
+      # Cross-compiles all four targets from one runner; no CGO, so no
+      # per-platform toolchain is needed.
+      - name: Cross-compile
+        working-directory: desktop/shell-go
+        run: go run ./tools all
 
-      - name: Stage release artifacts
+      - name: Stage shell artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.target }}
+          name: shell
           compression-level: 0
           if-no-files-found: error
-          path: |
-            desktop/dist/*.exe
-            desktop/dist/*.dmg
-            desktop/dist/*.zip
-            desktop/dist/*.AppImage
-            desktop/dist/*.deb
-            desktop/dist/latest*.yml
-            desktop/dist/*.blockmap
+          path: desktop/shell-go/dist/*
 
   firmware:
-    name: Firmware (${{ matrix.id }})
+    name: Firmware
     needs: validate-version
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - id: waveshare-esp32-p4-wifi6-touch-lcd-7b
-            path: boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/firmware
-            target: esp32p4
-            # Must be >= 5.5: ESP32-P4 rev v3.x boot-loops on 5.4.
-            idf: v5.5.6
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -147,16 +103,17 @@ jobs:
       - name: Build and merge firmware
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: ${{ matrix.idf }}
-          target: ${{ matrix.target }}
-          path: ${{ matrix.path }}
+          # Must be >= 5.5: ESP32-P4 rev v3.x boot-loops on 5.4.
+          esp_idf_version: v5.5.6
+          target: esp32p4
+          path: boards/waveshare-esp32-p4-wifi6-touch-lcd-7b/firmware
           # Runs with cwd = <path>, so ../../tools is boards/tools.
           command: bash ../../tools/build-firmware.sh
 
       - name: Stage firmware image
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-${{ matrix.id }}
+          name: firmware
           compression-level: 0
           if-no-files-found: error
           path: boards/dist/*.bin
@@ -164,7 +121,7 @@ jobs:
   release:
     name: Publish GitHub release
     needs:
-      - desktop
+      - shell
       - firmware
     runs-on: ubuntu-latest
     permissions:
@@ -173,7 +130,7 @@ jobs:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: "{desktop-*,firmware-*}"
+          pattern: "{shell,firmware}"
           path: release-assets
           merge-multiple: true
 

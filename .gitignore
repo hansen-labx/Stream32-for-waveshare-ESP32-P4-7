@@ -55,3 +55,9 @@ Desktop.ini
 .freebuff/desktop-v2.db
 .freebuff/desktop-v2.db-shm
 .freebuff/desktop-v2.db-wal
+
+# Go 外壳的构建产物与暂存的配置页副本。
+# web/ 每次构建都从 desktop/src/renderer 重新复制，不入库，
+# 否则会变成一份需要手工同步的重复代码。
+desktop/shell-go/dist/
+desktop/shell-go/web/

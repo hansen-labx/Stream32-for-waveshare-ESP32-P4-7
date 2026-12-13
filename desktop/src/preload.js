@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('stream32', {
+    // 标记这是真实现，浏览器里的 api-bridge.js 见到它就不覆盖
+    __native: true,
   addCompanionSurface: (surface) =>
     ipcRenderer.invoke('companion:add-surface', surface),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),

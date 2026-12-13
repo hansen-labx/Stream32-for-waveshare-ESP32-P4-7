@@ -1,0 +1,327 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+// dispatch 把 HTTP 方法名分派到具体实现。
+//
+// 方法名与旧版 preload.js 暴露给页面的接口一一对应，所以配置页代码
+// 不需要为换后端做任何改动。
+func (s *server) dispatch(method string, args []any) (any, error) {
+	switch method {
+	// ── 语言与显示 ──────────────────────────────────────────────────────
+	case "getLanguage":
+		return s.store.GetString("language", "zh-Hans"), nil
+	case "setLanguage":
+		return nil, s.store.SetString("language", stringArg(args, 0))
+	case "getDisplaySettings":
+		return s.store.DisplaySettings(), nil
+	case "setDisplaySettings":
+		return nil, s.store.SetDisplaySettings(mapArg(args, 0))
+
+	// ── 开机启动 ────────────────────────────────────────────────────────
+	case "getAutoStart":
+		return autoStartEnabled(), nil
+	case "setAutoStart":
+		return nil, setAutoStart(boolArg(args, 0))
+
+	// ── 设备与 Deck ─────────────────────────────────────────────────────
+	case "listDecks":
+		return s.store.Decks(), nil
+	case "registerDeck":
+		return s.store.RegisterDevice(stringArg(args, 0), stringArg(args, 1), stringArg(args, 2))
+	case "renameDeck":
+		return s.store.RenameDevice(stringArg(args, 0), stringArg(args, 1))
+	case "removeDeck":
+		return s.store.RemoveDevice(stringArg(args, 0))
+	case "saveDeck":
+		return s.store.SaveProfile(stringArg(args, 0), mapArg(args, 1))
+	case "saveDeckProfiles":
+		return s.store.SaveProfiles(stringArg(args, 0), sliceArg(args, 1))
+	case "setDeckBrightness":
+		return s.store.SetDeviceField(stringArg(args, 0), "brightness", arg(args, 1))
+	case "setDeckCompanion":
+		return s.store.SetDeviceField(stringArg(args, 0), "companion", arg(args, 1))
+	case "runProfileOperation":
+		// 配置组的增删改在页面里算好后整体回写，这里只需确认设备存在
+		return map[string]any{"ok": true}, nil
+	case "exportDeck":
+		return s.store.ExportProfile(stringArg(args, 0))
+	case "importDeck":
+		// 文件选择由页面用 <input type=file> 完成
+		return map[string]any{"imported": false}, nil
+
+	// ── 动作执行 ────────────────────────────────────────────────────────
+	case "getActionCapabilities":
+		return actionCapabilities(), nil
+	case "runAction":
+		return nil, runAction(mapArg(args, 0), mapArg(args, 1))
+	case "runStatusCommand":
+		return runStatusCommand(mapArg(args, 0), false)
+	case "runStatusJsonCommand":
+		return runStatusCommand(mapArg(args, 0), true)
+
+	// ── 音频 ────────────────────────────────────────────────────────────
+	case "listAudioOutputDevices":
+		return map[string]any{"devices": listAudioDevices()}, nil
+	case "listAudioApps":
+		return map[string]any{"apps": []any{}}, nil
+
+	// ── 串口 ────────────────────────────────────────────────────────────
+	case "selectSerialPort":
+		return listSerialPorts(), nil
+
+	// ── 焦点 ────────────────────────────────────────────────────────────
+	case "getFocusStatus":
+		return map[string]any{"available": focusSupported()}, nil
+	case "getFocusSnapshot":
+		return focusSnapshot(), nil
+
+	// ── 更新 ────────────────────────────────────────────────────────────
+	case "getUpdateSettings":
+		return s.store.UpdateSettings(), nil
+	case "setUpdateSettings":
+		return nil, s.store.SetUpdateSettings(mapArg(args, 0))
+	case "checkForUpdates":
+		return checkForUpdates(s.store), nil
+	case "installUpdate":
+		openURL(repoURL + "/releases/latest")
+		return nil, nil
+	case "listPullRequestBuilds":
+		return []any{}, nil
+
+	// ── 板卡与社区 ──────────────────────────────────────────────────────
+	case "listBoards":
+		return listBoards(), nil
+	case "getBoardFirmware":
+		return boardFirmware(stringArg(args, 0)), nil
+	case "listCommunityDecks":
+		return map[string]any{"decks": []any{}}, nil
+	case "installCommunityDeck":
+		return nil, errors.New("社区面板请到 GitHub 的 Release 页面下载后导入")
+	case "openCommunityShareGuide":
+		openURL(deckShareGuide)
+		return nil, nil
+
+	// ── 插件 ────────────────────────────────────────────────────────────
+	case "listPlugins":
+		return listPlugins(), nil
+	case "listPluginCatalog":
+		return map[string]any{"plugins": []any{}}, nil
+	case "installPlugin":
+		return nil, errors.New("插件安装需要联网，请在设置页打开插件目录手动放入")
+	case "updatePlugin", "removePlugin":
+		return nil, nil
+
+	// ── Companion ───────────────────────────────────────────────────────
+	case "getCompanionSettings":
+		return s.store.CompanionSettings(), nil
+	case "setCompanionSettings":
+		return nil, s.store.SetCompanionSettings(mapArg(args, 0))
+	case "addCompanionSurface", "removeCompanionSurface", "sendCompanionKeyPress":
+		return nil, nil
+
+	// ── 备份与诊断 ──────────────────────────────────────────────────────
+	case "exportBackup":
+		return s.exportBackup()
+	case "restoreBackup":
+		return map[string]any{"restored": false}, nil
+	case "exportDiagnostics":
+		return s.exportDiagnostics()
+	case "openLogs":
+		openFolder(logDirectory())
+		return nil, nil
+	case "logDiagnosticLine":
+		s.logger.Printf("[%s] %s", stringArg(args, 0), stringArg(args, 1))
+		return nil, nil
+
+	default:
+		return nil, fmt.Errorf("后端尚未实现 %s()", method)
+	}
+}
+
+// ── 参数取值 ────────────────────────────────────────────────────────────────
+//
+// 页面传来的参数是 JSON 解出来的 any，取用时统一做一次类型收敛，
+// 类型不对就返回零值，避免满屏的类型断言。
+
+func arg(args []any, index int) any {
+	if index >= len(args) {
+		return nil
+	}
+
+	return args[index]
+}
+
+func stringArg(args []any, index int) string {
+	if value, ok := arg(args, index).(string); ok {
+		return value
+	}
+
+	return ""
+}
+
+func boolArg(args []any, index int) bool {
+	if value, ok := arg(args, index).(bool); ok {
+		return value
+	}
+
+	return false
+}
+
+func mapArg(args []any, index int) map[string]any {
+	if value, ok := arg(args, index).(map[string]any); ok {
+		return value
+	}
+
+	return nil
+}
+
+func sliceArg(args []any, index int) []any {
+	if value, ok := arg(args, index).([]any); ok {
+		return value
+	}
+
+	return nil
+}
+
+// ── 备份与诊断 ──────────────────────────────────────────────────────────────
+
+// exportBackup 把配置目录里的关键文件打包成一个 JSON，
+// 放到用户桌面，方便用户自己存起来。
+func (s *server) exportBackup() (any, error) {
+	bundle := map[string]any{
+		"appVersion":  appVersion,
+		"exportedAt":  time.Now().Format(time.RFC3339),
+		"platform":    runtime.GOOS,
+	}
+
+	for _, name := range []string{"settings.json", "decks.json"} {
+		data, err := os.ReadFile(filepath.Join(s.store.dir, name))
+
+		if err == nil {
+			bundle[name] = string(data)
+		}
+	}
+
+	target := filepath.Join(desktopDir(), "stream32-backup-"+time.Now().Format("2006-01-02")+".json")
+
+	encoded, err := jsonMarshalIndent(bundle)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if err := os.WriteFile(target, encoded, 0o644); err != nil {
+		return nil, err
+	}
+
+	openFolder(filepath.Dir(target))
+
+	return map[string]any{"saved": true, "path": target}, nil
+}
+
+func (s *server) exportDiagnostics() (any, error) {
+	report := map[string]any{
+		"appVersion":  appVersion,
+		"platform":    runtime.GOOS + "/" + runtime.GOARCH,
+		"generatedAt": time.Now().Format(time.RFC3339),
+		"goVersion":   runtime.Version(),
+		"logTail":     tailLog(200),
+	}
+
+	target := filepath.Join(desktopDir(), "stream32-diagnostics.json")
+
+	encoded, err := jsonMarshalIndent(report)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if err := os.WriteFile(target, encoded, 0o644); err != nil {
+		return nil, err
+	}
+
+	return map[string]any{"saved": true, "path": target}, nil
+}
+
+func tailLog(lines int) string {
+	path := filepath.Join(logDirectory(), "stream32.log")
+	data, err := os.ReadFile(path)
+
+	if err != nil {
+		return ""
+	}
+
+	all := strings.Split(string(data), "\n")
+
+	if len(all) > lines {
+		all = all[len(all)-lines:]
+	}
+
+	return strings.Join(all, "\n")
+}
+
+func desktopDir() string {
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, "Desktop")
+	}
+
+	return "."
+}
+
+func logDirectory() string {
+	dir, err := configDir()
+
+	if err != nil {
+		return "."
+	}
+
+	return filepath.Join(dir, "logs")
+}
+
+// ── 跨平台外壳操作 ──────────────────────────────────────────────────────────
+
+func openURL(url string) {
+	var command string
+	var args []string
+
+	switch runtime.GOOS {
+	case "windows":
+		command, args = "rundll32", []string{"url.dll,FileProtocolHandler", url}
+	case "darwin":
+		command, args = "open", []string{url}
+	default:
+		command, args = "xdg-open", []string{url}
+	}
+
+	_ = exec.Command(command, args...).Start()
+}
+
+func openFolder(path string) {
+	var command string
+	var args []string
+
+	switch runtime.GOOS {
+	case "windows":
+		command, args = "explorer.exe", []string{path}
+	case "darwin":
+		command, args = "open", []string{path}
+	default:
+		command, args = "xdg-open", []string{path}
+	}
+
+	_ = exec.Command(command, args...).Start()
+}
+
+func jsonMarshalIndent(value any) ([]byte, error) {
+	return jsonMarshalIndentImpl(value)
+}

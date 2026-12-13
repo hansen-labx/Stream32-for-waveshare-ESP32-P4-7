@@ -11,7 +11,19 @@ CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="32MB"
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
-CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# ── 体积优化 ───────────────────────────────────────────────────────────────
+#
+# 按体积优化而不是按速度。这块板只在按键内容变化时重绘，多花的几个时钟
+# 周期换来更小的镜像，是划算的。
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# 断言失败时不打印完整文件名和行号，只保留错误码。
+# 板子跑通后不再需要详细断言文本，这部分字符串占的 flash 不小。
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+# 关闭启动时的 CPU 频率与芯片信息打印，省掉一批格式化字符串。
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y
 CONFIG_APP_REPRODUCIBLE_BUILD=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
@@ -70,9 +82,15 @@ CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_DEF_REFR_PERIOD=15
 CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
-CONFIG_LV_FONT_MONTSERRAT_14=y
+
+# ── 字体精简 ───────────────────────────────────────────────────────────────
+#
+# 按键上的文字全部用内嵌的 Noto Sans SC 渲染，LVGL 自带的 Montserrat 只作为
+# 缺字兜底。三档字号都留着会白占 flash，主题初始化只用到 20px，因此去掉
+# 14 和 28。
+CONFIG_LV_FONT_MONTSERRAT_14=n
 CONFIG_LV_FONT_MONTSERRAT_20=y
-CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_MONTSERRAT_28=n
 CONFIG_LV_USE_FONT_COMPRESSED=y
 # 全量 CJK 字体有 2 万多个字形，超出 LVGL 默认 20 位 bitmap 索引的上限，
 # 否则编译期会报 "Too large font or glyphs"。

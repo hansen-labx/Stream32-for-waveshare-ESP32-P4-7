@@ -10,8 +10,14 @@
   "preferredFlashBaud": 921600,
   "postFlashReset": "automatic",
   "usbFilters": [
-    { "usbVendorId": 6790, "usbProductId": 21971 },
-    { "usbVendorId": 12346, "usbProductId": 4097 }
+    {
+      "usbVendorId": 6790,
+      "usbProductId": 21971
+    },
+    {
+      "usbVendorId": 12346,
+      "usbProductId": 4097
+    }
   ],
   "deck": {
     "maxRows": 10,
@@ -20,9 +26,9 @@
     "maxPages": 8
   },
   "firmware": {
-    "version": "0.1.0",
+    "version": "2.0.0",
     "projectPath": "firmware",
-    "imageName": "waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin",
+    "imageName": "waveshare-esp32-p4-wifi6-touch-lcd-7b-2.0.0.bin",
     "offset": 0
   },
   "capabilities": [

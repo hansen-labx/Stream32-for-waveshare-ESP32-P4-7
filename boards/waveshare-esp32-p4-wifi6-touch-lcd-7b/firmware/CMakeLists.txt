@@ -5,5 +5,5 @@ set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../common/components")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
-set(PROJECT_VER "0.1.0")
+set(PROJECT_VER "2.0.0")
 project(stream32_waveshare_esp32_p4_wifi6_touch_lcd_7b)

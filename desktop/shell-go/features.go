@@ -1,0 +1,422 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// 本文件集中放「平台相关」的实现，按构建标签分成三个文件：
+//
+//	platform_windows.go
+//	platform_darwin.go
+//	platform_linux.go
+//
+// 这里只放各平台共用的部分和接口约定。
+
+const (
+	repoOwner = "hansen-labx"
+	repoName  = "Stream32-for-waveshare-ESP32-P4-7"
+
+	repoURL        = "https://github.com/" + repoOwner + "/" + repoName
+	releasesBase   = repoURL + "/releases/download"
+	releasesAPI    = "https://api.github.com/repos/" + repoOwner + "/" + repoName + "/releases?per_page=30"
+	deckShareGuide = repoURL + "/blob/main/decks/README.md"
+)
+
+func jsonMarshalIndentImpl(value any) ([]byte, error) {
+	return json.MarshalIndent(value, "", "  ")
+}
+
+// ── 动作执行 ────────────────────────────────────────────────────────────────
+
+func actionCapabilities() map[string]any {
+	return map[string]any{
+		"platform": runtime.GOOS,
+		"launch":   true,
+		"hotkey":   hotkeySupported(),
+		"text":     textInputSupported(),
+		"url":      true,
+		"sequence": true,
+		"audio":    audioSupported(),
+		"media":    mediaKeySupported(),
+		"plugin":   true,
+		"mouse":    false,
+	}
+}
+
+// runAction 执行一个按键动作。
+//
+// 支持的类型与页面里的动作编辑器一致。遇到未实现的类型会返回明确错误，
+// 页面会把错误显示在对应按键上，而不是静默失败。
+func runAction(action map[string]any, context map[string]any) error {
+	if action == nil {
+		return errors.New("动作不能为空")
+	}
+
+	actionType, _ := action["type"].(string)
+
+	switch actionType {
+	case "", "none":
+		return nil
+
+	case "launch":
+		return launchApp(action)
+
+	case "url":
+		url, _ := action["url"].(string)
+
+		if url == "" {
+			return errors.New("网址动作为空")
+		}
+
+		openURL(url)
+		return nil
+
+	case "command":
+		return runCommand(action)
+
+	case "hotkey":
+		keys, _ := action["keys"].(string)
+		return sendHotkey(keys)
+
+	case "text":
+		text, _ := action["text"].(string)
+		return sendText(text)
+
+	case "sequence":
+		go runSequence(action, context)
+		return nil
+
+	case "audio":
+		return runAudioAction(action)
+
+	case "media":
+		operation, _ := action["operation"].(string)
+		return sendMediaKey(operation)
+
+	case "plugin":
+		return errors.New("插件动作需要插件系统支持，当前版本暂未启用")
+
+	default:
+		return fmt.Errorf("动作类型 %s 尚未实现", actionType)
+	}
+}
+
+func launchApp(action map[string]any) error {
+	target := firstNonEmpty(
+		stringField(action, "target"),
+		stringField(action, "path"),
+		stringField(action, "command"),
+	)
+
+	if target == "" {
+		return errors.New("启动动作缺少目标")
+	}
+
+	args := stringField(action, "args")
+
+	var command *exec.Cmd
+
+	if args != "" {
+		command = exec.Command(target, strings.Fields(args)...)
+	} else {
+		command = exec.Command(target)
+	}
+
+	if cwd := stringField(action, "cwd"); cwd != "" {
+		command.Dir = cwd
+	}
+
+	return command.Start()
+}
+
+func runCommand(action map[string]any) error {
+	command := stringField(action, "command")
+
+	if command == "" {
+		return errors.New("命令动作缺少命令行")
+	}
+
+	args := stringField(action, "args")
+
+	var cmd *exec.Cmd
+
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/c", command+" "+args)
+	} else {
+		cmd = exec.Command("sh", "-c", command+" "+args)
+	}
+
+	return cmd.Start()
+}
+
+// runSequence 在后台按顺序执行多步动作，每步之间按 delayMs 等待。
+//
+// 放后台是为了不让一个带延时的序列把 HTTP 请求卡住。
+func runSequence(action map[string]any, context map[string]any) {
+	steps, _ := action["steps"].([]any)
+
+	for _, raw := range steps {
+		step, ok := raw.(map[string]any)
+
+		if !ok {
+			continue
+		}
+
+		if err := runAction(step, context); err != nil {
+			continue
+		}
+
+		delay := 0
+
+		if value, ok := step["delayMs"].(float64); ok {
+			delay = int(value)
+		}
+
+		if delay > 0 {
+			if delay > 10000 {
+				delay = 10000
+			}
+
+			time.Sleep(time.Duration(delay) * time.Millisecond)
+		}
+	}
+}
+
+// runStatusCommand 执行一条命令取回输出，用于按键上的实时状态显示。
+func runStatusCommand(action map[string]any, asJSON bool) (any, error) {
+	command := stringField(action, "command")
+
+	if command == "" {
+		return nil, errors.New("状态命令为空")
+	}
+
+	var cmd *exec.Cmd
+
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd", "/c", command)
+	} else {
+		cmd = exec.Command("sh", "-c", command)
+	}
+
+	output, err := cmd.Output()
+
+	if err != nil {
+		return map[string]any{"error": err.Error()}, nil
+	}
+
+	text := strings.TrimSpace(string(output))
+
+	if !asJSON {
+		return text, nil
+	}
+
+	var parsed any
+
+	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+		return map[string]any{"raw": text}, nil
+	}
+
+	return parsed, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+
+	return ""
+}
+
+func stringField(data map[string]any, key string) string {
+	if value, ok := data[key].(string); ok {
+		return value
+	}
+
+	return ""
+}
+
+// ── 更新检查 ────────────────────────────────────────────────────────────────
+
+// checkForUpdates 查 GitHub 的最新 Release 并和当前版本比。
+//
+// 不用自动下载安装：这个程序是单文件，用户直接下新的 exe 覆盖就行，
+// 做成自动更新反而要引入签名和权限问题。
+func checkForUpdates(store *Store) map[string]any {
+	latest, err := latestReleaseTag()
+
+	if err != nil {
+		return map[string]any{
+			"state":   "error",
+			"message": "检查更新失败：" + err.Error(),
+			"version": appVersion,
+		}
+	}
+
+	if compareVersions(latest, appVersion) <= 0 {
+		return map[string]any{
+			"state":   "current",
+			"message": "已是最新版本（" + appVersion + "）",
+			"version": appVersion,
+		}
+	}
+
+	return map[string]any{
+		"state":   "available",
+		"message": "有新版本 " + latest + "，可在 Release 页面下载",
+		"version": appVersion,
+		"latest":  latest,
+		"url":     repoURL + "/releases/latest",
+	}
+}
+
+func latestReleaseTag() (string, error) {
+	body, err := httpGet(releasesAPI, 10*time.Second)
+
+	if err != nil {
+		return "", err
+	}
+
+	var releases []struct {
+		TagName string `json:"tag_name"`
+	}
+
+	if err := json.Unmarshal(body, &releases); err != nil {
+		return "", err
+	}
+
+	if len(releases) == 0 {
+		return "", errors.New("没有找到任何发布版本")
+	}
+
+	return strings.TrimPrefix(releases[0].TagName, "v"), nil
+}
+
+// compareVersions 比较两个 x.y.z 版本号，返回 -1 / 0 / 1。
+func compareVersions(left, right string) int {
+	parse := func(text string) []int {
+		parts := strings.Split(strings.TrimPrefix(text, "v"), ".")
+
+		numbers := make([]int, 3)
+
+		for i := 0; i < 3 && i < len(parts); i++ {
+			// 预发布后缀（如 -nightly.1）直接忽略，只比主版本号
+			clean := strings.SplitN(parts[i], "-", 2)[0]
+			numbers[i], _ = strconv.Atoi(clean)
+		}
+
+		return numbers
+	}
+
+	leftParts := parse(left)
+	rightParts := parse(right)
+
+	for i := 0; i < 3; i++ {
+		if leftParts[i] > rightParts[i] {
+			return 1
+		}
+
+		if leftParts[i] < rightParts[i] {
+			return -1
+		}
+	}
+
+	return 0
+}
+
+// ── 板卡目录 ────────────────────────────────────────────────────────────────
+
+// listBoards 返回本仓库内置的板卡信息。
+//
+// 原版从 GitHub 拉远程目录；这里改成内置，因为目前只有一块板，
+// 拉远程只会让「板卡列表」在断网时变成空白。
+func listBoards() map[string]any {
+	return map[string]any{
+		"boards": []any{
+			map[string]any{
+				"id":      "waveshare-esp32-p4-wifi6-touch-lcd-7b",
+				"name":    "Waveshare ESP32-P4-WIFI6-Touch-LCD-7B",
+				"display": "1024x600 7\"",
+				"chip":    "ESP32-P4",
+				"rows":    10,
+				"cols":    10,
+				"pages":   8,
+				"firmware": map[string]any{
+					"version": "0.1.0",
+					"file":    "waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin",
+					"url": releasesBase +
+						"/v2.0.0/waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin",
+				},
+			},
+		},
+		"source": "builtin",
+	}
+}
+
+func boardFirmware(boardID string) map[string]any {
+	if boardID != "waveshare-esp32-p4-wifi6-touch-lcd-7b" {
+		return nil
+	}
+
+	return map[string]any{
+		"version": "0.1.0",
+		"file":    "waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin",
+		"url": releasesBase +
+			"/v2.0.0/waveshare-esp32-p4-wifi6-touch-lcd-7b-0.1.0.bin",
+	}
+}
+
+// ── 插件 ────────────────────────────────────────────────────────────────────
+
+func pluginDir() string {
+	dir, err := configDir()
+
+	if err != nil {
+		return "."
+	}
+
+	path := dir + string(os.PathSeparator) + "plugins"
+	_ = os.MkdirAll(path, 0o755)
+	return path
+}
+
+func listPlugins() map[string]any {
+	entries, err := os.ReadDir(pluginDir())
+
+	if err != nil {
+		return map[string]any{"plugins": []any{}}
+	}
+
+	plugins := make([]any, 0, len(entries))
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+
+		data, err := os.ReadFile(pluginDir() + string(os.PathSeparator) + entry.Name())
+
+		if err != nil {
+			continue
+		}
+
+		var manifest map[string]any
+
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			continue
+		}
+
+		plugins = append(plugins, manifest)
+	}
+
+	return map[string]any{"plugins": plugins}
+}
