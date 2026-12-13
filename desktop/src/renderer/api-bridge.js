@@ -95,6 +95,7 @@
     serialStatus: 0,
     serialWrite: 1,
     serialSetTarget: 3,
+    applyTarget: 3,
     sendCompanionKeyPress: 3,
     setAutoStart: 1,
     setCompanionSettings: 1,
