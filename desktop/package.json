@@ -5,6 +5,7 @@
   "main": "src/main.js",
   "author": {
     "name": "hansen-labx",
+    "email": "hansen-labx@users.noreply.github.com",
     "note": "Original Stream32 by Fady Faheem (MIT)"
   },
   "homepage": "https://github.com/hansen-labx/Stream32-for-waveshare-ESP32-P4-7",
