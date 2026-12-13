@@ -43,16 +43,25 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 	case "removeDeck":
 		return s.store.RemoveDevice(stringArg(args, 0))
 	case "saveDeck":
-		return s.store.SaveProfile(stringArg(args, 0), mapArg(args, 1))
+		// saveDeck(deviceId, profileId, profile) — three arguments, and the
+		// return value is the saved profile, not the device.
+		return s.store.SaveProfile(
+			stringArg(args, 0),
+			stringArg(args, 1),
+			mapArg(args, 2),
+		)
 	case "saveDeckProfiles":
+		// Returns profileId -> saved profile; the page uses it to refresh
+		// its in-memory model.
 		return s.store.SaveProfiles(stringArg(args, 0), sliceArg(args, 1))
 	case "setDeckBrightness":
 		return s.store.SetDeviceField(stringArg(args, 0), "brightness", arg(args, 1))
 	case "setDeckCompanion":
 		return s.store.SetDeviceField(stringArg(args, 0), "companion", arg(args, 1))
 	case "runProfileOperation":
-		// 配置组的增删改在页面里算好后整体回写，这里只需确认设备存在
-		return map[string]any{"ok": true}, nil
+		// Profiles and pages (create / duplicate / rename / delete / select,
+		// set-active-page, app matches) all go through this one call.
+		return s.store.ProfileOperation(stringArg(args, 0), mapArg(args, 1))
 	case "exportDeck":
 		return s.store.ExportProfile(stringArg(args, 0))
 	case "importDeck":
@@ -63,11 +72,13 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 	case "getActionCapabilities":
 		return actionCapabilities(), nil
 	case "runAction":
-		return nil, runAction(mapArg(args, 0), mapArg(args, 1))
+		// runAction(action) — one argument
+		return nil, runAction(mapArg(args, 0), nil)
 	case "runStatusCommand":
-		return runStatusCommand(mapArg(args, 0), false)
+		// runStatusCommand(command) — the argument is a plain command string
+		return runStatusCommandString(stringArg(args, 0), false)
 	case "runStatusJsonCommand":
-		return runStatusCommand(mapArg(args, 0), true)
+		return runStatusCommandString(stringArg(args, 0), true)
 
 	// ── 音频 ────────────────────────────────────────────────────────────
 	case "listAudioOutputDevices":

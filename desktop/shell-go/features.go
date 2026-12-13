@@ -191,10 +191,10 @@ func runSequence(action map[string]any, context map[string]any) {
 }
 
 // runStatusCommand 执行一条命令取回输出，用于按键上的实时状态显示。
-func runStatusCommand(action map[string]any, asJSON bool) (any, error) {
-	command := stringField(action, "command")
-
-	if command == "" {
+// runStatusCommandString executes a command string directly. The original
+// preload passes a bare string, not an action object.
+func runStatusCommandString(command string, asJSON bool) (any, error) {
+	if strings.TrimSpace(command) == "" {
 		return nil, errors.New("状态命令为空")
 	}
 

@@ -357,10 +357,19 @@ func (s *Store) RemoveDevice(deviceID string) (map[string]any, error) {
 	return decks, nil
 }
 
-// SaveProfile 整体保存当前激活的配置组。
-func (s *Store) SaveProfile(deviceID string, profile map[string]any) (map[string]any, error) {
+// SaveProfile saves one profile by an explicit profile ID.
+//
+// The return value matters: the page assigns the result straight back into
+// this.devices[deviceId].profiles[profileId]. Returning the device here (as
+// an earlier version did) corrupts the in-memory model and every subsequent
+// edit fails in confusing ways.
+func (s *Store) SaveProfile(deviceID, profileID string, profile map[string]any) (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if profileID == "" || profile == nil {
+		return nil, errors.New("保存配置组的参数无效")
+	}
 
 	decks := s.readMap("decks.json")
 	devices := ensureDevices(decks)
@@ -371,12 +380,6 @@ func (s *Store) SaveProfile(deviceID string, profile map[string]any) (map[string
 		return nil, fmt.Errorf("设备不存在: %s", deviceID)
 	}
 
-	profileID := "default"
-
-	if value, ok := device["activeProfileId"].(string); ok && value != "" {
-		profileID = value
-	}
-
 	profiles := ensureMap(device, "profiles")
 	profiles[profileID] = profile
 
@@ -384,10 +387,13 @@ func (s *Store) SaveProfile(deviceID string, profile map[string]any) (map[string
 		return nil, err
 	}
 
-	return device, nil
+	return profile, nil
 }
 
-// SaveProfiles 批量保存配置组（一次写入减少磁盘操作）。
+// SaveProfiles saves several profiles at once.
+//
+// Returns a map of profileId -> saved profile. The page iterates this map to
+// refresh its in-memory model, so the shape must match exactly.
 func (s *Store) SaveProfiles(deviceID string, updates []any) (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -402,6 +408,7 @@ func (s *Store) SaveProfiles(deviceID string, updates []any) (map[string]any, er
 	}
 
 	profiles := ensureMap(device, "profiles")
+	saved := map[string]any{}
 
 	for _, raw := range updates {
 		update, ok := raw.(map[string]any)
@@ -416,7 +423,245 @@ func (s *Store) SaveProfiles(deviceID string, updates []any) (map[string]any, er
 			continue
 		}
 
-		profiles[profileID] = update["profile"]
+		profile := update["profile"]
+		profiles[profileID] = profile
+		saved[profileID] = profile
+	}
+
+	if err := s.writeMap("decks.json", decks); err != nil {
+		return nil, err
+	}
+
+	return saved, nil
+}
+
+// ProfileOperation implements the profile/page operations the editor uses.
+//
+// This used to be a stub that returned {"ok":true} without doing anything,
+// which broke add/duplicate/rename/delete of profiles and every page-level
+// edit that goes through an operation instead of a direct save.
+func (s *Store) ProfileOperation(deviceID string, operation map[string]any) (map[string]any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if operation == nil {
+		return nil, errors.New("配置组操作无效")
+	}
+
+	decks := s.readMap("decks.json")
+	devices := ensureDevices(decks)
+
+	device, ok := devices[deviceID].(map[string]any)
+
+	if !ok {
+		return nil, fmt.Errorf("设备不存在: %s", deviceID)
+	}
+
+	profiles := ensureMap(device, "profiles")
+	opType, _ := operation["type"].(string)
+	profileID, _ := operation["profileId"].(string)
+
+	pageIndex := -1
+
+	// Page arrives as float64 over JSON, but a direct caller may pass an int.
+	// Accept both so the operation behaves the same in tests and in production.
+	switch value := operation["page"].(type) {
+	case float64:
+		pageIndex = int(value)
+	case int:
+		pageIndex = value
+	}
+
+	// requireProfile returns the named profile or an error.
+	requireProfile := func() (map[string]any, error) {
+		profile, ok := profiles[profileID].(map[string]any)
+
+		if !ok {
+			return nil, errors.New("配置组不存在")
+		}
+
+		return profile, nil
+	}
+
+	// requireProfilePage returns the named profile plus a valid page index.
+	requireProfilePage := func() (map[string]any, map[string]any, error) {
+		profile, err := requireProfile()
+
+		if err != nil {
+			return nil, nil, err
+		}
+
+		pages, _ := profile["pages"].([]any)
+
+		if pageIndex < 0 || pageIndex >= len(pages) {
+			return nil, nil, errors.New("页面不存在")
+		}
+
+		page, ok := pages[pageIndex].(map[string]any)
+
+		if !ok {
+			return nil, nil, errors.New("页面不存在")
+		}
+
+		return profile, page, nil
+	}
+
+	switch opType {
+	case "select":
+		profile, err := requireProfile()
+
+		if err != nil {
+			return nil, err
+		}
+
+		_ = profile
+		device["activeProfileId"] = profileID
+
+	case "focus-select":
+		profile, _, err := requireProfilePage()
+
+		if err != nil {
+			return nil, err
+		}
+
+		device["activeProfileId"] = profileID
+		profile["activePage"] = pageIndex
+
+	case "set-active-page":
+		profile, _, err := requireProfilePage()
+
+		if err != nil {
+			return nil, err
+		}
+
+		profile["activePage"] = pageIndex
+
+	case "set-default":
+		if _, err := requireProfile(); err != nil {
+			return nil, err
+		}
+
+		device["defaultProfileId"] = profileID
+
+	case "set-default-page":
+		profile, _, err := requireProfilePage()
+
+		if err != nil {
+			return nil, err
+		}
+
+		profile["defaultPage"] = pageIndex
+
+	case "set-app-match":
+		profile, err := requireProfile()
+
+		if err != nil {
+			return nil, err
+		}
+
+		matches := ensureMap(profile, "appMatches")
+		applyAppMatch(matches, operation, errors.New("应用匹配平台无效"))
+
+	case "set-page-app-match":
+		_, page, err := requireProfilePage()
+
+		if err != nil {
+			return nil, err
+		}
+
+		matches := ensureMap(page, "appMatches")
+		applyAppMatch(matches, operation, errors.New("应用匹配平台无效"))
+
+	case "create":
+		if len(profiles) >= 16 {
+			return nil, errors.New("最多支持 16 个配置组")
+		}
+
+		name := profileName(operation["name"])
+		newID := uniqueProfileID(profiles, name)
+
+		boardID, _ := device["boardId"].(string)
+		profiles[newID] = newDefaultProfile(boardID, name)
+		device["activeProfileId"] = newID
+
+	case "duplicate":
+		if len(profiles) >= 16 {
+			return nil, errors.New("最多支持 16 个配置组")
+		}
+
+		source, err := requireProfile()
+
+		if err != nil {
+			return nil, err
+		}
+
+		sourceName, _ := source["name"].(string)
+		name := profileName(sourceName + " copy")
+		newID := uniqueProfileID(profiles, name)
+
+		clone := deepCopyMap(source)
+		clone["name"] = name
+		profiles[newID] = clone
+		device["activeProfileId"] = newID
+
+	case "rename":
+		profile, err := requireProfile()
+
+		if err != nil {
+			return nil, err
+		}
+
+		name := profileName(operation["name"])
+
+		for id, raw := range profiles {
+			if id == profileID {
+				continue
+			}
+
+			other, _ := raw.(map[string]any)
+			otherName, _ := other["name"].(string)
+
+			if strings.EqualFold(otherName, name) {
+				return nil, errors.New("同一设备下配置组名称不能重复")
+			}
+		}
+
+		profile["name"] = name
+
+	case "delete":
+		if _, err := requireProfile(); err != nil {
+			return nil, err
+		}
+
+		if len(profiles) <= 1 {
+			return nil, errors.New("最后一个配置组不能删除")
+		}
+
+		remaining := []string{}
+
+		for id := range profiles {
+			if id != profileID {
+				remaining = append(remaining, id)
+			}
+		}
+
+		sort.Strings(remaining)
+
+		wasActive := device["activeProfileId"] == profileID
+		wasDefault := device["defaultProfileId"] == profileID
+
+		delete(profiles, profileID)
+
+		if wasDefault {
+			device["defaultProfileId"] = remaining[0]
+		}
+
+		if wasActive {
+			device["activeProfileId"] = device["defaultProfileId"]
+		}
+
+	default:
+		return nil, fmt.Errorf("未知的配置组操作: %s", opType)
 	}
 
 	if err := s.writeMap("decks.json", decks); err != nil {
@@ -424,6 +669,123 @@ func (s *Store) SaveProfiles(deviceID string, updates []any) (map[string]any, er
 	}
 
 	return device, nil
+}
+
+// applyAppMatch stores or clears an app-match rule.
+func applyAppMatch(matches map[string]any, operation map[string]any, platformError error) {
+	platform, _ := operation["platform"].(string)
+
+	if platform != "win32" && platform != "darwin" && platform != "linux" {
+		return
+	}
+
+	rule, hasRule := operation["rule"]
+
+	if rule == nil && hasRule {
+		delete(matches, platform)
+		return
+	}
+
+	if ruleMap, ok := rule.(map[string]any); ok {
+		matches[platform] = ruleMap
+	}
+}
+
+// newDefaultProfile builds the same one-page profile the original app does.
+func newDefaultProfile(boardID, name string) map[string]any {
+	return map[string]any{
+		"name":        name,
+		"boardId":     boardID,
+		"appMatches":  map[string]any{},
+		"activePage":  0,
+		"defaultPage": 0,
+		"keyPx":       map[string]any{},
+		"pages": []any{
+			map[string]any{
+				"name":       "主页",
+				"appMatches": map[string]any{},
+				"rows":       4,
+				"cols":       5,
+				"keys":       []any{},
+			},
+		},
+	}
+}
+
+func profileName(value any) string {
+	if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {
+		return text
+	}
+
+	return "Profile"
+}
+
+// uniqueProfileID mirrors the original slug + numeric-suffix scheme.
+func uniqueProfileID(profiles map[string]any, name string) string {
+	base := profileIDBase(name)
+
+	if _, exists := profiles[base]; !exists {
+		return base
+	}
+
+	for suffix := 2; suffix <= 32; suffix++ {
+		ending := fmt.Sprintf("-%d", suffix)
+		candidate := base
+
+		if len(candidate)+len(ending) > 32 {
+			candidate = candidate[:32-len(ending)]
+		}
+
+		candidate += ending
+
+		if _, exists := profiles[candidate]; !exists {
+			return candidate
+		}
+	}
+
+	return base
+}
+
+func profileIDBase(name string) string {
+	var builder strings.Builder
+
+	for _, char := range strings.ToLower(name) {
+		if (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') {
+			builder.WriteRune(char)
+		} else if builder.Len() > 0 {
+			builder.WriteByte('-')
+		}
+	}
+
+	result := strings.Trim(builder.String(), "-")
+
+	if result == "" {
+		return "profile"
+	}
+
+	if len(result) > 32 {
+		result = result[:32]
+	}
+
+	return result
+}
+
+// deepCopyMap copies nested JSON-shaped data so duplicating a profile does
+// not alias the source's pages and keys.
+func deepCopyMap(source map[string]any) map[string]any {
+	encoded, err := json.Marshal(source)
+
+	if err != nil {
+		return source
+	}
+
+	var result map[string]any
+
+	if err := json.Unmarshal(encoded, &result); err != nil {
+		return source
+	}
+
+	return result
 }
 
 // SetDeviceField 更新设备的单个字段（亮度、Companion 等）。
