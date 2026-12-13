@@ -134,6 +134,7 @@ func main() {
 	// The resident link needs the event hub, so it is wired after the struct.
 	srv.link = newSerialLink(logger, srv.events)
 	setActionStore(store)
+	setSerialTargetLink(srv.link)
 	logSerialSummary(logger)
 
 	// Reconnect the board without waiting for the page: the whole point of the
@@ -185,6 +186,10 @@ func (s *server) listen() error {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/api/", s.handleAPI)
 		mux.HandleFunc("/events", s.handleEvents)
+		// 托盘「选择串口」打开这一页：端口在不同机器上名字不同，
+		// 让用户自己指认最通用。
+		mux.HandleFunc("/port-picker", s.handlePortPicker)
+		mux.HandleFunc("/port-picker/connect", s.handlePortPickerConnect)
 		mux.HandleFunc("/", s.handleStatic)
 
 		go func() {

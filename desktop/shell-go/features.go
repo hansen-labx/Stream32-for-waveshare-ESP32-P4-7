@@ -128,6 +128,57 @@ func runAction(action map[string]any, context map[string]any) error {
 		go runSequence(action, context)
 		return nil
 
+	case "page":
+		// 翻到指定页：告诉板子切页（板子自己也会处理 goPage，这里覆盖
+		// 主机侧指定的页码）。
+		pageIndex := intField(action, "page", 0)
+
+		// 先记状态再发消息：有没有串口链路是两回事，主机侧的当前页
+		// 必须始终跟着用户操作走，否则后续动作会解析到旧页的按键上。
+		setActivePage(pageIndex)
+
+		if serialTargetLink != nil {
+			line := fmt.Sprintf("{\"type\":\"page\",\"index\":%d}\n", pageIndex)
+			_, _ = serialTargetLink.Write([]byte(line))
+		}
+
+		return nil
+
+	case "profile":
+		// 切配置组：换掉常驻进程解析动作时用的目标配置组。
+		profileID := stringField(action, "profileId")
+
+		if profileID == "" {
+			return errors.New("切换配置组缺少 profileId")
+		}
+
+		deviceID, _, page := getActiveTarget()
+		setActiveTarget(deviceID, profileID, page)
+
+		if serialTargetLink != nil {
+			_ = serialTargetLink.PushProfile(profileID)
+		}
+
+		return nil
+
+	case "sleep":
+		// 熄屏：让板子关背光，行为和页面的 Sleep 一致。
+		if serialTargetLink != nil {
+			line := "{\"type\":\"display\",\"awake\":false}\n"
+			_, _ = serialTargetLink.Write([]byte(line))
+		}
+
+		return nil
+
+	case "clean":
+		// 清屏锁定：板子进入擦屏模式，触摸被吞掉直到长按退出。
+		if serialTargetLink != nil {
+			line := "{\"type\":\"clean\",\"active\":true}\n"
+			_, _ = serialTargetLink.Write([]byte(line))
+		}
+
+		return nil
+
 	case "plugin":
 		return errors.New("插件动作需要插件系统支持，当前版本暂未启用")
 

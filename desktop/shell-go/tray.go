@@ -35,6 +35,9 @@ func onTrayReady() {
 	systray.SetTooltip("Stream32 - click to open configuration")
 
 	openItem := systray.AddMenuItem("打开配置 / Open config", "Open the web configuration page")
+	// 端口在不同机器上名字不同（COM6 / COM10 / ...），板子也可能换，
+	// 所以让用户自己在列表里指认一次。
+	portItem := systray.AddMenuItem("选择串口 / Select port", "Choose which serial port the board is on")
 	copyItem := systray.AddMenuItem("复制配置地址 / Copy address", "Copy the config page URL")
 	systray.AddSeparator()
 	autostartItem := systray.AddMenuItemCheckbox(
@@ -55,6 +58,8 @@ func onTrayReady() {
 				trayApp.openConfigPage()
 			case <-copyItem.ClickedCh:
 				copyToClipboard(trayApp.baseURL)
+			case <-portItem.ClickedCh:
+				openBrowser(trayApp.baseURL + "port-picker")
 			case <-autostartItem.ClickedCh:
 				next := !autoStartEnabled()
 				if err := setAutoStart(next); err == nil {

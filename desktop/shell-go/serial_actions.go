@@ -15,6 +15,15 @@ var (
 	actionStoreMu sync.RWMutex
 )
 
+// serialTargetLink 是当前常驻链路的引用，page/sleep/clean 这类动作需要
+// 反过来给板子发消息，所以动作层要能拿到它。
+var serialTargetLink *serialLink
+
+// setSerialTargetLink 由 main 在建立链路后调用。
+func setSerialTargetLink(link *serialLink) {
+	serialTargetLink = link
+}
+
 // setActionStore 由 main 在启动时注入，供串口按键事件解析动作用。
 func setActionStore(store *Store) {
 	actionStoreMu.Lock()
@@ -35,6 +44,12 @@ func setActiveTarget(deviceID, profileID string, page int) {
 	activeMu.Lock()
 	activeDeviceID = deviceID
 	activeProfileID = profileID
+	activePage = page
+	activeMu.Unlock()
+}
+
+func setActivePage(page int) {
+	activeMu.Lock()
 	activePage = page
 	activeMu.Unlock()
 }
@@ -155,4 +170,17 @@ func firstDeckTarget(store *Store) (string, string) {
 // 供 main 打印用
 func logSerialSummary(logger *log.Logger) {
 	logger.Printf("[serial] 常驻串口桥就绪：按键动作由本进程执行，关掉配置页面不影响")
+}
+
+// PushProfile 把常驻进程当前的配置组同步给板子：切页 0 并让板子重新拉布局。
+// 具体布局由页面/配置决定，这里只负责让板子回到该配置组的第一页。
+func (l *serialLink) PushProfile(profileID string) error {
+	if l == nil {
+		return nil
+	}
+
+	line := "{\"type\":\"page\",\"index\":0}\n"
+	_, err := l.Write([]byte(line))
+
+	return err
 }
