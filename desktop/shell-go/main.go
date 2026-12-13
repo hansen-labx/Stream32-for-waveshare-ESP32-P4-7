@@ -41,7 +41,7 @@ import (
 
 const (
 	appName    = "Stream32"
-	appVersion = "2.0.0"
+	appVersion = "2.0.1"
 
 	// Ports start at 17650 and walk upward. A fixed starting point keeps
 	// browser bookmarks and the single-instance probe stable.
