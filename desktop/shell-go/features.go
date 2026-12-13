@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -36,19 +37,39 @@ func jsonMarshalIndentImpl(value any) ([]byte, error) {
 
 // ── 动作执行 ────────────────────────────────────────────────────────────────
 
+// actionCapabilities reports what the action editor may offer.
+//
+// Shape matters: the editor indexes capabilities by the action's coreType and
+// reads `.available` / `.reason` off the entry. Returning bare booleans makes
+// every action render as "Not supported on this platform".
 func actionCapabilities() map[string]any {
+	yes := func() map[string]any { return map[string]any{"available": true, "reason": ""} }
+
 	return map[string]any{
 		"platform": runtime.GOOS,
-		"launch":   true,
-		"hotkey":   hotkeySupported(),
-		"text":     textInputSupported(),
-		"url":      true,
-		"sequence": true,
-		"audio":    audioSupported(),
-		"media":    mediaKeySupported(),
-		"plugin":   true,
-		"mouse":    false,
+		"launch":   yes(),
+		"url":      yes(),
+		"hotkey":   capability(hotkeySupported(), "当前平台不支持发送键盘快捷键"),
+		"text":     capability(textInputSupported(), "当前平台不支持输入文字"),
+		"media":    capability(mediaKeySupported(), "当前平台不支持媒体键"),
+		"audio":    capability(audioSupported(), "当前平台不支持音量控制"),
+		"mouse":    capability(mouseSupported(), "当前平台不支持鼠标动作"),
+		"multi":    yes(),
+		"sequence": yes(),
+		"page":     yes(),
+		"profile":  yes(),
+		"sleep":    yes(),
+		"clean":    yes(),
+		"plugin":   yes(),
 	}
+}
+
+func capability(available bool, reason string) map[string]any {
+	if available {
+		return map[string]any{"available": true, "reason": ""}
+	}
+
+	return map[string]any{"available": false, "reason": reason}
 }
 
 // runAction 执行一个按键动作。
@@ -477,34 +498,62 @@ func pluginDir() string {
 	return path
 }
 
+// listPlugins returns the action-plugin catalog the editor expects.
+//
+// The editor reads three fields: plugins, errors (its length is shown as a
+// warning count) and userDirectory (displayed in the install hint). Omitting
+// errors/userDirectory makes setCatalog throw "Cannot read properties of
+// undefined (reading 'length')" and the whole action picker fails to load.
 func listPlugins() map[string]any {
-	entries, err := os.ReadDir(pluginDir())
+	dir := pluginDir()
+
+	result := map[string]any{
+		"plugins":       []any{},
+		"errors":        []any{},
+		"builtIn":       []any{},
+		"userDirectory": dir,
+		"source":        "local",
+	}
+
+	entries, err := os.ReadDir(dir)
 
 	if err != nil {
-		return map[string]any{"plugins": []any{}}
+		return result
 	}
 
 	plugins := make([]any, 0, len(entries))
+	errors := make([]any, 0)
 
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
 
-		data, err := os.ReadFile(pluginDir() + string(os.PathSeparator) + entry.Name())
+		data, readErr := os.ReadFile(filepath.Join(dir, entry.Name()))
 
-		if err != nil {
+		if readErr != nil {
+			errors = append(errors, map[string]any{
+				"file":  entry.Name(),
+				"error": readErr.Error(),
+			})
 			continue
 		}
 
 		var manifest map[string]any
 
 		if err := json.Unmarshal(data, &manifest); err != nil {
+			errors = append(errors, map[string]any{
+				"file":  entry.Name(),
+				"error": "不是合法的 JSON: " + err.Error(),
+			})
 			continue
 		}
 
 		plugins = append(plugins, manifest)
 	}
 
-	return map[string]any{"plugins": plugins}
+	result["plugins"] = plugins
+	result["errors"] = errors
+
+	return result
 }

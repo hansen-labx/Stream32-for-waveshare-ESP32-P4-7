@@ -200,3 +200,5 @@ func sendHotkeyParts(parts []string) error { return fmt.Errorf("hotkeys are not 
 func sendMouseClick(button string, clicks int) error { return fmt.Errorf("mouse actions are not supported on this platform") }
 func sendMouseMove(x, y int, absolute bool) error { return fmt.Errorf("mouse actions are not supported on this platform") }
 func sendMouseScroll(x, y int, direction string) error { return fmt.Errorf("mouse actions are not supported on this platform") }
+
+func mouseSupported() bool { return false }

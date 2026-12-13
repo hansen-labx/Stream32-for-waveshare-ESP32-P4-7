@@ -183,7 +183,7 @@ body {
 .i18n-caption {
   padding-left: 0.35rem;
   color: var(--muted-dim);
-  font-size: 0.66rem;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -285,7 +285,7 @@ body {
 .deck-field label,
 .field-label {
   color: var(--muted-dim);
-  font-size: 0.66rem;
+  font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -401,7 +401,10 @@ body {
   display: flex;
   flex: 1 1 auto;
   height: auto;
-  min-height: 0;
+  /* Editing a key opens a tall panel below the grid. With flex:1 alone the
+     stage collapses to a sliver (the grid becomes a thin strip). A minimum
+     height keeps the grid usable and lets the page scroll instead. */
+  min-height: clamp(180px, 30vh, 340px);
   padding: clamp(0.9rem, 2.2vh, 1.6rem);
   overflow: auto;
   /* 用 flex + margin:auto 居中子项，而不是 grid + place-items。

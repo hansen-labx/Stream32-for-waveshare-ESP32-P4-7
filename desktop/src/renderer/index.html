@@ -36,7 +36,7 @@
               Devices
             </button>
             <button class="nav-item" type="button" data-view="community">
-              Community
+              模板
             </button>
             <button class="nav-item" type="button" data-view="flash">
               Flash board
@@ -704,62 +704,37 @@
         <section
           id="view-community"
           class="view view-community"
-          aria-label="Community decks"
+          aria-label="按键配置模板"
           hidden
         >
           <div class="community-head">
             <div>
-              <p class="kicker">Community</p>
-              <h2>Shared decks</h2>
+              <p class="kicker">模板</p>
+              <h2>按键配置模板</h2>
               <p class="helper">
-                Decks published by other Stream32 owners. Installing one adds it
-                as a new profile on the selected device and never replaces a
-                profile you already have.
+                原版 Stream32 的插件与动作已整理成可直接加载的按键配置。
+                选中配置组后点「加载」，模板会填入当前页面；
+                模板需要的格子超过当前页面时会明确提示，不会挤掉已有按键。
               </p>
             </div>
             <div class="community-head-actions">
-              <button
-                id="community-refresh"
-                class="button button-secondary"
-                type="button"
-              >
-                Refresh
-              </button>
-              <button
-                id="community-share"
-                class="button button-quiet"
-                type="button"
-              >
-                Share your deck
+              <button id="community-refresh" class="button button-secondary" type="button">
+                刷新模板
               </button>
             </div>
           </div>
           <div class="community-controls">
             <label class="deck-field community-search-field">
-              Search
-              <input
-                id="community-search"
-                type="search"
-                autocomplete="off"
-                placeholder="Name, author, board, or tag"
-              >
+              搜索
+              <input id="community-search" type="search" autocomplete="off" placeholder="模板名、分类或说明">
             </label>
             <label class="deck-field community-device-field">
-              Install onto
+              加载到
               <select id="community-device"></select>
             </label>
           </div>
-          <p
-            id="community-status"
-            class="helper"
-            data-state="idle"
-            aria-live="polite"
-          ></p>
-          <div
-            id="community-list"
-            class="community-list"
-            aria-label="Shared decks"
-          ></div>
+          <p id="community-status" class="helper" data-state="idle" aria-live="polite"></p>
+          <div id="community-list" class="community-list" aria-label="按键配置模板"></div>
         </section>
 
         <section id="view-flash" class="view" aria-label="Flash board" hidden>

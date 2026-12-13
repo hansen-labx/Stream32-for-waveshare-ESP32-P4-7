@@ -1,7 +1,7 @@
 const { DeckController } = require('./deck');
 const { DeviceController } = require('./device');
 const { DeviceManager } = require('./device-manager');
-const { CommunityController } = require('./community');
+const { TemplateController } = require('./community');
 const navItems = document.querySelectorAll('.nav-item');
 const views = new Map(
   ['deck', 'devices', 'community', 'flash', 'settings'].map((name) => [
@@ -24,8 +24,8 @@ function showView(name) {
   }
 
   if (name === 'community') {
-    communityController.setDevices(deckController.devices);
-    communityController.show();
+    templateController.setDevices(deckController.devices);
+    templateController.show();
   }
 
   if (name === 'settings') {
@@ -518,16 +518,14 @@ const deviceManager = new DeviceManager({
   document,
   showView,
 });
-const communityController = new CommunityController({
+const templateController = new TemplateController({
   api: window.stream32,
   document,
-  onInstalled: (deviceId, device) => {
-    deckController.adoptImportedDevice(
-      deviceId,
-      device,
-      'Shared deck installed as a new profile.',
-    );
-    communityController.setDevices(deckController.devices);
+  onLoaded: async () => {
+    // 加载模板后重新拉取设备数据并重绘按键面板
+    const registry = await window.stream32.listDecks();
+    deckController.devices = registry.devices;
+    deckController.renderAll();
   },
 });
 // Mirror device and session changes into the Device Manager view live.

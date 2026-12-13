@@ -1,232 +1,207 @@
-// Pure display filtering: the catalog itself is fetched and verified in the
-// main process, and this only narrows what the gallery shows.
-function searchCatalog(decks, query) {
-  const terms = String(query || '').trim().toLowerCase().split(/\s+/)
-    .filter(Boolean);
+// 模板页控制器：把原版 Stream32 的插件与动作做成可加载的按键配置。
+//
+// 取代了原来的「社区共享配置组」：拉取远程 deck 目录、安装别人的配置组。
+// 现在数据全部来自本地后端 listTemplates / loadTemplate，加载时校验格数。
 
-  if (terms.length === 0) {
-    return [...decks];
-  }
+  class TemplateController {
+    constructor({ api, document, onLoaded }) {
+      this.api = api;
+      this.document = document;
+      this.onLoaded = onLoaded || (() => {});
+      this.templates = [];
+      this.devices = {};
+      this.query = '';
 
-  return decks.filter((deck) => {
-    const text = [
-      deck.name,
-      deck.author,
-      deck.summary || '',
-      deck.board || '',
-      ...deck.tags,
-    ].join(' ').toLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
-}
+      this.list = document.querySelector('#community-list');
+      this.status = document.querySelector('#community-status');
+      this.search = document.querySelector('#community-search');
+      this.deviceSelect = document.querySelector('#community-device');
+      this.refreshButton = document.querySelector('#community-refresh');
 
-function describeEntry(entry) {
-  const parts = [`by ${entry.author}`];
+      if (this.search) {
+        this.search.addEventListener('input', () => {
+          this.query = this.search.value.trim().toLowerCase();
+          this.renderList();
+        });
+      }
 
-  if (entry.board) {
-    parts.push(entry.board);
-  }
+      if (this.deviceSelect) {
+        this.deviceSelect.addEventListener('change', () => this.renderList());
+      }
 
-  if (entry.tags.length > 0) {
-    parts.push(entry.tags.join(', '));
-  }
+      if (this.refreshButton) {
+        this.refreshButton.addEventListener('click', () => this.load());
+      }
+    }
 
-  return parts.join(' · ');
-}
+    setStatus(message, state = 'idle') {
+      if (!this.status) return;
+      this.status.textContent = message;
+      this.status.dataset.state = state;
+    }
 
-// Reads the curated gallery and installs an entry as a new named profile.
-// Everything here is display: the download is verified against its published
-// hash and validated by the deck importer in the main process, so the renderer
-// never decides whether a shared deck is trustworthy.
-class CommunityController {
-  constructor({ api, document, onInstalled }) {
-    this.api = api;
-    this.document = document;
-    this.onInstalled = onInstalled;
-    this.decks = [];
-    this.devices = {};
-    this.query = '';
-    this.loaded = false;
-    this.busy = false;
+    // devices: {id: {name, profiles: {id: {name}}}}
+    setDevices(devices) {
+      this.devices = devices || {};
 
-    this.list = document.querySelector('#community-list');
-    this.status = document.querySelector('#community-status');
-    this.search = document.querySelector('#community-search');
-    this.deviceSelect = document.querySelector('#community-device');
-    this.refreshButton = document.querySelector('#community-refresh');
-    this.shareButton = document.querySelector('#community-share');
+      if (!this.deviceSelect) return;
 
-    this.search.addEventListener('input', () => {
-      this.query = this.search.value;
+      const previous = this.deviceSelect.value;
+      this.deviceSelect.replaceChildren();
+
+      for (const [id, device] of Object.entries(this.devices)) {
+        const option = this.document.createElement('option');
+        option.value = id;
+        option.textContent = device.name || id;
+        this.deviceSelect.append(option);
+      }
+
+      if (previous && this.devices[previous]) {
+        this.deviceSelect.value = previous;
+      }
+    }
+
+    async show() {
+      if (!this.templates.length) {
+        await this.load();
+      } else {
+        this.renderList();
+      }
+    }
+
+    async load() {
+      this.setStatus('正在加载模板…', 'working');
+
+      try {
+        this.templates = await this.api.listTemplates();
+      } catch (error) {
+        this.setStatus(error.message, 'error');
+        return;
+      }
+
+      this.setStatus(`${this.templates.length} 个按键配置模板`, 'ready');
       this.renderList();
-    });
-    this.deviceSelect.addEventListener('change', () => this.renderList());
-    this.refreshButton.addEventListener('click', () => {
-      this.load(true);
-    });
-    this.shareButton.addEventListener('click', () => {
-      this.api.openCommunityShareGuide().catch((error) => {
-        this.setStatus(
-          `The sharing guide could not be opened: ${error.message}`,
-          'error',
+    }
+
+    currentProfile() {
+      const device = this.devices[this.deviceSelect?.value];
+      if (!device) return null;
+
+      const profiles = device.profiles || {};
+      const id = Object.keys(profiles)[0];
+      if (!id) return null;
+
+      return { deviceId: this.deviceSelect.value, profileId: id, profile: profiles[id] };
+    }
+
+    async apply(template, button) {
+      const target = this.currentProfile();
+
+      if (!target) {
+        this.setStatus('请先选择设备（该设备需要有配置组）', 'error');
+        return;
+      }
+
+      const page = (target.profile.pages || [])[0];
+
+      if (!page) {
+        this.setStatus('该配置组没有任何页面', 'error');
+        return;
+      }
+
+      const originalText = button.textContent;
+      button.disabled = true;
+      button.textContent = '加载中…';
+
+      try {
+        await this.api.loadTemplate(
+          target.deviceId,
+          target.profileId,
+          template.id,
+          page.rows,
+          page.cols,
         );
+        this.setStatus(`已加载「${template.name}」到当前页面`, 'ready');
+        await this.onLoaded(target.deviceId);
+      } catch (error) {
+        // 格数不匹配的提示原样显示，用户需要知道差多少格
+        this.setStatus(error.message, 'error');
+      } finally {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+    }
+
+    renderList() {
+      if (!this.list) return;
+
+      this.list.replaceChildren();
+
+      const matches = this.templates.filter((template) => {
+        if (!this.query) return true;
+
+        const haystack = [
+          template.name,
+          template.description,
+          template.category,
+          template.source,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+
+        return haystack.includes(this.query);
       });
-    });
-  }
 
-  setStatus(message, state = 'idle') {
-    this.status.textContent = message;
-    this.status.dataset.state = state;
-  }
-
-  setDevices(devices) {
-    this.devices = devices || {};
-    const previous = this.deviceSelect.value;
-    this.deviceSelect.replaceChildren();
-
-    for (const [deviceId, device] of Object.entries(this.devices)) {
-      const option = this.document.createElement('option');
-      option.value = deviceId;
-      option.textContent = device.name || deviceId;
-      this.deviceSelect.append(option);
-    }
-
-    if (previous && this.devices[previous]) {
-      this.deviceSelect.value = previous;
-    }
-
-    this.deviceSelect.disabled = this.deviceSelect.options.length === 0;
-    this.renderList();
-  }
-
-  // The catalog is fetched the first time the view is opened rather than at
-  // startup, so a user who never opens it makes no network request.
-  async show() {
-    if (!this.loaded) {
-      await this.load(false);
-    }
-  }
-
-  async load(force) {
-    this.refreshButton.disabled = true;
-    this.setStatus('Loading shared decks…');
-
-    try {
-      const catalog = await this.api.listCommunityDecks(force);
-      this.decks = catalog.decks;
-      this.loaded = true;
-      this.setStatus(
-        catalog.stale
-          ? `Showing the last downloaded list. ${catalog.reason || ''}`.trim()
-          : `${catalog.decks.length} shared deck` +
-            `${catalog.decks.length === 1 ? '' : 's'}.`,
-        catalog.stale ? 'error' : 'ready',
-      );
-    } catch (error) {
-      this.decks = [];
-      this.setStatus(
-        `Shared decks could not be loaded: ${error.message}`,
-        'error',
-      );
-    } finally {
-      this.refreshButton.disabled = false;
-      this.renderList();
-    }
-  }
-
-  async install(entry) {
-    const deviceId = this.deviceSelect.value;
-
-    if (!deviceId) {
-      this.setStatus('Connect a device before installing a shared deck.', 'error');
-      return;
-    }
-
-    if (entry.boardId && entry.boardId !== this.devices[deviceId]?.boardId) {
-      // Allowed on purpose: see install-button note. The profile's board id is
-      // rewritten to the selected device when it is stored.
-    }
-
-    this.busy = true;
-    this.renderList();
-    this.setStatus(`Installing ${entry.name}…`);
-
-    try {
-      const result = await this.api.installCommunityDeck(deviceId, entry.id);
-      this.setStatus(
-        `${entry.name} was added as a profile on ` +
-        `${this.devices[deviceId]?.name || deviceId}.`,
-        'ready',
-      );
-      this.onInstalled?.(deviceId, result.device);
-    } catch (error) {
-      this.setStatus(`${entry.name} was not installed: ${error.message}`, 'error');
-    } finally {
-      this.busy = false;
-      this.renderList();
-    }
-  }
-
-  renderList() {
-    const matches = searchCatalog(this.decks, this.query);
-    const selectedDevice = this.devices[this.deviceSelect.value];
-    this.list.replaceChildren();
-
-    if (matches.length === 0) {
-      const empty = this.document.createElement('p');
-      empty.className = 'helper';
-      empty.textContent = this.decks.length === 0
-        ? 'No shared decks are available yet.'
-        : 'No shared deck matches that search.';
-      this.list.append(empty);
-      return;
-    }
-
-    for (const entry of matches) {
-      const card = this.document.createElement('article');
-      card.className = 'community-card';
-      const heading = this.document.createElement('h3');
-      heading.textContent = entry.name;
-      const meta = this.document.createElement('p');
-      meta.className = 'community-card-meta';
-      meta.textContent = describeEntry(entry);
-      card.append(heading, meta);
-
-      if (entry.summary) {
-        const summary = this.document.createElement('p');
-        summary.className = 'community-card-summary';
-        summary.textContent = entry.summary;
-        card.append(summary);
+      if (!matches.length) {
+        const empty = this.document.createElement('p');
+        empty.className = 'helper';
+        empty.textContent = this.templates.length
+          ? '没有匹配的模板。'
+          : '暂无可用模板。';
+        this.list.append(empty);
+        return;
       }
 
-      const install = this.document.createElement('button');
-      install.type = 'button';
-      install.className = 'button button-secondary';
-      const otherBoard = Boolean(selectedDevice && entry.boardId &&
-        entry.boardId !== selectedDevice.boardId);
-      install.textContent = 'Install';
-      // Deck layouts are portable across boards in this port: the grid limits
-      // match (<=10x10, <=40 keys, <=8 pages) and a deck keeps only the keys
-      // it defines, filling its own tiles and leaving the rest of the grid
-      // empty. So a deck authored for another board is installable; only a
-      // missing device blocks it.
-      install.disabled = this.busy || this.deviceSelect.disabled;
+      for (const template of matches) {
+        const card = this.document.createElement('article');
+        card.className = 'community-card template-card';
 
-      if (otherBoard) {
-        const note = this.document.createElement('p');
-        note.className = 'helper';
-        note.textContent =
-          `Made for ${entry.board || entry.boardId}. ` +
-          'It will install with only the keys it defines.';
-        card.append(note);
+        const head = this.document.createElement('div');
+        head.className = 'community-card-head';
+
+        const title = this.document.createElement('h3');
+        title.textContent = template.name;
+
+        const badge = this.document.createElement('span');
+        badge.className = 'plugin-state';
+        badge.textContent = template.category || '内置';
+
+        head.append(title, badge);
+
+        const description = this.document.createElement('p');
+        description.className = 'helper';
+        description.textContent = template.description || '';
+
+        const meta = this.document.createElement('p');
+        meta.className = 'helper template-meta';
+        const keyCount = Array.isArray(template.keys) ? template.keys.length : 0;
+        meta.textContent = `需要 ${template.rows} 行 × ${template.cols} 列 · ${keyCount} 个按键 · ${template.source || '内置'}`;
+
+        const actions = this.document.createElement('div');
+        actions.className = 'community-card-actions';
+
+        const load = this.document.createElement('button');
+        load.className = 'button button-secondary';
+        load.type = 'button';
+        load.textContent = '加载';
+        load.addEventListener('click', () => this.apply(template, load));
+        actions.append(load);
+
+        card.append(head, description, meta, actions);
+        this.list.append(card);
       }
-      install.addEventListener('click', () => {
-        this.install(entry);
-      });
-      card.append(install);
-      this.list.append(card);
     }
   }
-}
 
-module.exports = { CommunityController, describeEntry, searchCatalog };
+module.exports = { TemplateController };

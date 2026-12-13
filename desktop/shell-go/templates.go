@@ -89,6 +89,73 @@ func builtinTemplates() []actionTemplate {
 				{Index: 2, Label: "计算器", Action: map[string]any{"type": "launch", "command": "calc"}},
 			},
 		},
+		{
+			ID: "audio-mixer", Name: "音量控制", Category: "Audio",
+			Description: "精确音量、静音、麦克风静音与音量加减",
+			Rows: 1, Cols: 5, Source: "内置",
+			Keys: []keyTemplate{
+				{Index: 0, Label: "静音", Action: map[string]any{"type": "audio", "operation": "mute", "state": true}},
+				{Index: 1, Label: "取消静音", Action: map[string]any{"type": "audio", "operation": "mute", "state": false}},
+				{Index: 2, Label: "音量 50%", Action: map[string]any{"type": "audio", "operation": "set-volume", "volume": 50}},
+				{Index: 3, Label: "音量加", Action: map[string]any{"type": "media", "command": "volume-up"}},
+				{Index: 4, Label: "音量减", Action: map[string]any{"type": "media", "command": "volume-down"}},
+			},
+		},
+		{
+			ID: "mouse-controls", Name: "鼠标控制", Category: "Mouse",
+			Description: "左键点击、右键点击、滚轮上下",
+			Rows: 2, Cols: 2, Source: "内置",
+			Keys: []keyTemplate{
+				{Index: 0, Label: "左键单击", Action: map[string]any{"type": "mouse", "operation": "click", "button": "left", "clicks": 1}},
+				{Index: 1, Label: "右键单击", Action: map[string]any{"type": "mouse", "operation": "click", "button": "right", "clicks": 1}},
+				{Index: 2, Label: "滚轮向上", Action: map[string]any{"type": "mouse", "operation": "scroll", "direction": "up"}},
+				{Index: 3, Label: "滚轮向下", Action: map[string]any{"type": "mouse", "operation": "scroll", "direction": "down"}},
+			},
+		},
+		{
+			ID: "text-snippets", Name: "文字片段", Category: "Text",
+			Description: "一键输入常用文本，按需修改内容",
+			Rows: 1, Cols: 3, Source: "内置",
+			Keys: []keyTemplate{
+				{Index: 0, Label: "邮箱", Action: map[string]any{"type": "text", "text": "hello@example.com"}},
+				{Index: 1, Label: "签名", Action: map[string]any{"type": "text", "text": "谢谢！"}},
+				{Index: 2, Label: "日期", Action: map[string]any{"type": "text", "text": "2026-"}},
+			},
+		},
+		{
+			ID: "system-controls", Name: "系统控制", Category: "System",
+			Description: "锁屏、休眠、清屏、截屏组合动作",
+			Rows: 2, Cols: 2, Source: "内置",
+			Keys: []keyTemplate{
+				{Index: 0, Label: "锁屏", Action: map[string]any{"type": "hotkey", "key": "L", "meta": true}},
+				{Index: 1, Label: "休眠", Action: map[string]any{"type": "sleep"}},
+				{Index: 2, Label: "清屏", Action: map[string]any{"type": "clean"}},
+				{Index: 3, Label: "截屏", Action: map[string]any{"type": "hotkey", "key": "S", "meta": true, "shift": true}},
+			},
+		},
+		{
+			ID: "page-navigation", Name: "页面导航", Category: "Deck",
+			Description: "跳转到指定页面、切换配置组",
+			Rows: 1, Cols: 2, Source: "内置",
+			Keys: []keyTemplate{
+				{Index: 0, Label: "回主页", Action: map[string]any{"type": "page", "page": 0}},
+				{Index: 1, Label: "下一页", Action: map[string]any{"type": "page", "page": 1}},
+			},
+		},
+		{
+			ID: "multi-action-demo", Name: "组合动作示例", Category: "Macro",
+			Description: "按顺序执行多个动作并带延时（示例：打开计算器后等待）",
+			Rows: 1, Cols: 1, Source: "内置",
+			Keys: []keyTemplate{
+				{Index: 0, Label: "计算器", Action: map[string]any{
+					"type": "multi",
+					"steps": []any{
+						map[string]any{"type": "launch", "command": "calc"},
+						map[string]any{"type": "delay", "ms": 800},
+					},
+				}},
+			},
+		},
 	}
 }
 

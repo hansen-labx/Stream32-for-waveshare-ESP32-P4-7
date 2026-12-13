@@ -105,6 +105,7 @@ func structBytes(value any) []byte {
 func hotkeySupported() bool    { return true }
 func textInputSupported() bool { return true }
 func mediaKeySupported() bool  { return true }
+func mouseSupported() bool    { return true }
 
 // sendHotkey sends a combination such as "ctrl+alt+r".
 func sendHotkey(keys string) error {
@@ -580,11 +581,54 @@ func listAudioDevices() []any {
 }
 
 func runAudioAction(action map[string]any) error {
-	operation := stringField(action, "operation")
+	operation := strings.ToLower(stringField(action, "operation"))
 
-	switch strings.ToLower(operation) {
-	case "mute", "volume-up", "volume-down":
-		return sendMediaKey("play-pause")
+	switch operation {
+	case "mute":
+		// state true/false both toggle with the system mute key; Windows has
+		// no separate "unmute" virtual key.
+		return sendMediaKey("mute")
+
+	case "volume-up":
+		return sendMediaKey("volume-up")
+
+	case "volume-down":
+		return sendMediaKey("volume-down")
+
+	case "set-volume":
+		// No absolute volume API without CoreAudio interop, so step toward the
+		// requested level in 2% increments (each media key press is 2%).
+		target := intField(action, "volume", 50)
+
+		if target < 0 {
+			target = 0
+		}
+
+		if target > 100 {
+			target = 100
+		}
+
+		// Current level is unknown; move to one end first so the result is
+		// deterministic, then step up to the target.
+		for i := 0; i < 50; i++ {
+			if err := sendMediaKey("volume-down"); err != nil {
+				return err
+			}
+		}
+
+		steps := target / 2
+
+		for i := 0; i < steps; i++ {
+			if err := sendMediaKey("volume-up"); err != nil {
+				return err
+			}
+		}
+
+		return nil
+
+	case "set-output-device", "app-volume", "app-mute":
+		return fmt.Errorf("该音频操作需要 CoreAudio 支持，当前版本暂不可用")
+
 	default:
 		return fmt.Errorf("unknown audio operation: %s", operation)
 	}
