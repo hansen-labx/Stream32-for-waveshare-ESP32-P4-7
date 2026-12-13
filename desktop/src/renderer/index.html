@@ -60,28 +60,24 @@
         <section id="view-deck" class="view view-deck" aria-label="Deck">
           <div id="deck-connect" class="usb-picker deck-connect">
             <div class="usb-port-field">
-              <label class="field-label" for="deck-port-select">
-                Manual connection
-              </label>
-              <select id="deck-port-select" disabled hidden>
-                <option value="">Choose a USB / COM port</option>
-              </select>
+              <label class="field-label">连接状态</label>
               <p
                 id="deck-port-status"
                 class="helper"
                 data-state="idle"
                 aria-live="polite"
               >
-                If auto-connect misses your deck, choose its USB / COM port.
+                正在检查常驻连接…
               </p>
             </div>
             <div class="usb-actions">
               <button
-                id="deck-connect-device"
+                id="deck-reconnect"
                 class="button button-secondary"
                 type="button"
+                hidden
               >
-                Connect COM port
+                重新连接
               </button>
             </div>
           </div>

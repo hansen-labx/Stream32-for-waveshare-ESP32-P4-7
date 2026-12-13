@@ -93,8 +93,10 @@ class DeviceController {
     this.catalogStatus = document.querySelector('#catalog-status');
     this.confirmRevision = document.querySelector('#confirm-revision');
     this.confirmationBoard = document.querySelector('#confirmation-board');
-    this.deckConnectButton = document.querySelector('#deck-connect-device');
-    this.deckPortSelect = document.querySelector('#deck-port-select');
+    // 串口由常驻进程持有，页面不再自己选端口。
+    // deckConnectButton 保留为「重新连接」按钮，deckPortSelect 已移除。
+    this.deckConnectButton = document.querySelector('#deck-reconnect');
+    this.deckPortSelect = null;
     this.deckPortStatus = document.querySelector('#deck-port-status');
     this.deviceStatus = document.querySelector('#device-status');
     this.firmwareVersion = document.querySelector('#firmware-version');
@@ -115,16 +117,10 @@ class DeviceController {
   }
 
   async initialize() {
-    this.deckConnectButton.addEventListener('click', () => {
-      if (this.operation === 'deck-select') {
-        this.cancelSerialPortSelection();
-      } else {
-        this.connectSelectedDevice();
-      }
+    // 常驻进程负责串口，这里只提供「重新连接」入口。
+    this.deckConnectButton?.addEventListener('click', () => {
+      this.requestResidentReconnect();
     });
-    this.deckPortSelect.addEventListener('change', () =>
-      this.confirmSerialPortSelection(),
-    );
     this.deck?.deviceSelect.addEventListener('change', () =>
       this.resetDeckPortStatus(),
     );
@@ -187,7 +183,7 @@ class DeviceController {
       );
       this.flashButton.disabled = true;
       this.deckConnectButton.disabled = true;
-      this.deckPortSelect.disabled = true;
+      if (this.deckPortSelect) this.deckPortSelect.disabled = true;
       this.refreshUsbButton.disabled = true;
       this.usbPortSelect.disabled = true;
       this.reconnectButton.disabled = true;
@@ -213,6 +209,14 @@ class DeviceController {
     await this.loadBoards();
     await this.restoreUsbSelection();
     await this.reconnectAuthorizedDevice();
+
+    // 串口由常驻进程持有，这里只显示它的状态并跟随变化。
+    await this.refreshResidentStatus();
+
+    this.api?.onSerialStatus?.((status) => {
+      this.residentStatus = status;
+      this.renderResidentStatus(status);
+    });
   }
 
   async restoreUsbSelection() {
@@ -254,7 +258,7 @@ class DeviceController {
     this.busy = operation === 'flash';
     this.boardSelect.disabled = true;
     this.deckConnectButton.disabled = true;
-    this.deckPortSelect.disabled = true;
+    if (this.deckPortSelect) this.deckPortSelect.disabled = true;
     this.refreshUsbButton.disabled = true;
     this.usbPortSelect.disabled = true;
     this.refreshButton.disabled = true;
@@ -275,8 +279,8 @@ class DeviceController {
     this.boardSelect.disabled = false;
     this.deckConnectButton.disabled = !this.serial;
     this.deckConnectButton.textContent = 'Connect COM port';
-    this.deckPortSelect.disabled = true;
-    this.deckPortSelect.hidden = true;
+    if (this.deckPortSelect) this.deckPortSelect.disabled = true;
+    if (this.deckPortSelect) this.deckPortSelect.hidden = true;
     this.refreshUsbButton.disabled =
       !this.serial || !this.selectedBoard();
     this.refreshUsbButton.textContent = 'Refresh ports';
@@ -499,44 +503,15 @@ class DeviceController {
   }
 
   async connectSelectedDevice() {
-    if (!this.serial || !this.beginOperation('deck-select')) {
+    // 串口归常驻进程所有：这里只是看一眼状态，没连上就请它重连。
+    // 页面自己 requestPort 会和常驻争抢同一个 COM 口，那正是之前的冲突源。
+    const status = await this.refreshResidentStatus();
+
+    if (status?.connected) {
       return;
     }
 
-    this.serialPortRequestId = null;
-    this.serialPortListEmpty = false;
-    this.setPortDisplay(
-      this.deckPortSelect,
-      'Scanning for USB / COM ports…',
-    );
-    this.deckPortSelect.hidden = false;
-    this.deckPortStatus.textContent = 'Scanning for USB / COM ports…';
-    this.deckPortStatus.dataset.state = 'idle';
-    this.deckConnectButton.textContent = 'Scanning…';
-
-    try {
-      // requestPort must stay in this click handler's call chain so Chromium
-      // preserves user activation while Electron renders the inline list.
-      const port = await this.serial.requestPort();
-      const selectedLabel =
-        this.deckPortSelect.selectedOptions[0]?.textContent || 'Serial port';
-      this.deckPortSelect.disabled = true;
-      this.deckConnectButton.disabled = true;
-      this.deckPortStatus.textContent = `Connecting to ${selectedLabel}…`;
-      await this.openSession(port, null);
-      this.resetDeckPortStatus();
-    } catch (error) {
-      const cancelled = error?.name === 'NotFoundError';
-      this.deckPortStatus.textContent = cancelled
-        ? this.serialPortListEmpty
-          ? 'No USB / COM ports found.'
-          : 'USB/COM selection cancelled.'
-        : `Could not connect: ${errorMessage(error)}`;
-      this.deckPortStatus.dataset.state = cancelled ? 'idle' : 'error';
-    } finally {
-      this.serialPortRequestId = null;
-      this.endOperation('deck-select');
-    }
+    await this.requestResidentReconnect();
   }
 
   setDeviceStatus(message, state) {
@@ -737,6 +712,36 @@ class DeviceController {
     }
   }
 
+  // 刷写要独占 COM 口：先让常驻进程断开，刷完再连回去。
+  // 不做这一步会直接报「端口被占用」。
+  async releaseResidentSerial() {
+    if (!this.api?.serialDisconnect) {
+      return;
+    }
+
+    try {
+      await this.api.serialDisconnect();
+      // 给驱动一点时间真正释放句柄
+      await sleep(600);
+    } catch {
+      // 本来就没连上，忽略
+    }
+  }
+
+  async restoreResidentSerial() {
+    if (!this.api?.serialConnect) {
+      return;
+    }
+
+    try {
+      await this.api.serialConnect(this.residentStatus?.port || '');
+    } catch {
+      // 板子可能正在重启，交给常驻进程的重连逻辑
+    }
+
+    this.refreshResidentStatus?.();
+  }
+
   async flashSelectedBoard() {
     const board = this.selectedBoard();
     const port = this.selectedPort;
@@ -753,6 +758,8 @@ class DeviceController {
 
     this.clearLog();
     this.setProgress(0);
+    // 常驻进程长期占着串口，刷写前必须先让它松手。
+    await this.releaseResidentSerial();
     this.flashStatus.textContent = 'Preparing verified firmware…';
     this.setDeviceStatus('Firmware flash in progress.', 'working');
 
@@ -815,6 +822,9 @@ class DeviceController {
           // The operating system may remove the bootloader port on reset.
         }
       }
+
+      // 刷写完让常驻进程重新接管，按键恢复正常。
+      this.restoreResidentSerial();
 
       this.endOperation('flash');
     }
