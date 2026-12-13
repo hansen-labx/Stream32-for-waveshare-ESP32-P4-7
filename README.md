@@ -76,9 +76,15 @@ I (959) main_task: Returned from app_main()
 
 | 你的系统 | 下载这个文件 |
 | --- | --- |
-| Windows | `Stream32 Waveshare P4 7-x.x.x-x64-Setup.exe`（安装版）<br>或 `...-x64-Portable.exe`（免安装，双击即用） |
-| macOS | `Stream32 Waveshare P4 7-x.x.x-x64.dmg` |
-| Linux | `...-x86_64.AppImage`（`chmod +x` 后直接运行）<br>或 `...-amd64.deb`（`sudo dpkg -i` 安装） |
+| **Windows** | `Stream32.Waveshare.P4.7-1.15.0-x64-Setup.exe`（安装版，推荐）<br>`Stream32.Waveshare.P4.7-1.15.0-x64-Portable.exe`（免安装，双击即用） |
+| **macOS** | `Stream32.Waveshare.P4.7-1.15.0-x64.dmg` |
+| **Linux** | `Stream32.Waveshare.P4.7-1.15.0-x86_64.AppImage`（`chmod +x` 后直接运行）<br>`Stream32.Waveshare.P4.7-1.15.0-amd64.deb`（`sudo dpkg -i` 安装） |
+
+（把 `1.15.0` 换成你下载到的那一版即可。）
+
+> [!NOTE]
+> 安装包未做代码签名，Windows 的 SmartScreen 和 macOS 的 Gatekeeper 会提示「未知开发者」。
+> Windows 点「更多信息 → 仍要运行」；macOS 右键点 App →「打开」，或到「系统设置 → 隐私与安全性」里放行。
 
 装好后先别急着打开 App，先把板子固件刷进去。
 
