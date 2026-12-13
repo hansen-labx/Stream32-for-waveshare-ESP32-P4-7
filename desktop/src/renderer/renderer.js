@@ -564,4 +564,4 @@ loadDisplaySettings().finally(() => {
       `Device setup failed: ${error instanceof Error ? error.message : error}`;
   });
 });
-loadPluginCatalog();
+loadTemplateList();

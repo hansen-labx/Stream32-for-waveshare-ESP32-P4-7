@@ -42,11 +42,13 @@ func main() {
 	case "clean":
 		clean()
 	case "all":
+		buildBundle()
 		stageWeb()
 		for _, item := range targets {
 			build(item)
 		}
 	case "build":
+		buildBundle()
 		stageWeb()
 		build(currentTarget())
 	default:
@@ -68,6 +70,52 @@ func currentTarget() target {
 	}
 
 	return target{goos: runtime.GOOS, goarch: runtime.GOARCH, name: name, gui: runtime.GOOS == "windows"}
+}
+
+// buildBundle regenerates renderer.bundle.js from renderer.js.
+//
+// The config page loads the bundle, not the individual source files. If the
+// bundle is stale, edits to renderer.js never reach the app - and worse, the
+// old bundle can reference DOM nodes that were removed from index.html,
+// throwing on startup and killing every event listener (including the serial
+// port button). Always rebuild it before staging the web directory.
+func buildBundle() {
+	// Prefer an explicit NODE path (set by local build scripts where node is
+	// not on PATH); fall back to PATH, which is what CI has.
+	node := os.Getenv("NODE")
+
+	if node == "" {
+		found, err := exec.LookPath("node")
+
+		if err != nil {
+			fail("node not found on PATH or NODE; cannot build renderer bundle")
+		}
+
+		node = found
+	}
+
+	// Paths here are relative to command.Dir, which is the desktop/ folder.
+	esbuild := filepath.Join("node_modules", "esbuild", "bin", "esbuild")
+
+	if _, err := os.Stat(filepath.Join("..", esbuild)); err != nil {
+		fail("esbuild not found at " + filepath.Join("..", esbuild))
+	}
+
+	command := exec.Command(node, esbuild,
+		"src/renderer/renderer.js",
+		"--bundle",
+		"--platform=browser",
+		"--format=iife",
+		"--target=chrome142",
+		"--outfile=src/renderer/renderer.bundle.js",
+	)
+	command.Dir = ".."
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+
+	if err := command.Run(); err != nil {
+		fail("build renderer bundle: " + err.Error())
+	}
 }
 
 // stageWeb 把配置页复制到 web/ 下，go:embed 才能把它打进可执行文件。
