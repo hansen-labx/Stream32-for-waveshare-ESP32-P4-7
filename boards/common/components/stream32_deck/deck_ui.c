@@ -86,6 +86,11 @@ static volatile int s_pending_page = -1;
    owns page switching (it sends a page message for the same tap), so the
    firmware must not also switch - that double rebuild is the flicker. */
 static bool s_host_attached;
+/* True between a key's PRESSED and RELEASED. Guards against LVGL
+   delivering several PRESSED events for one gesture (PRESSING repeats
+   while the finger is held). Reset on release and on screen-level
+   release, so a gesture that ends outside the key cannot wedge it. */
+static bool s_gesture_down;
 static uint32_t s_idle_timeout_ms =
     DECK_DEFAULT_IDLE_SECONDS * 1000;
 static int64_t s_last_activity_ms;
@@ -182,6 +187,12 @@ static void screen_event_handler(lv_event_t *event)
        physical tap would be delivered twice (key handler + bubbling here),
        which the desktop then executes twice. */
     (void)deck_ui_handle_touch(code == LV_EVENT_PRESSED);
+
+    /* A release that lands outside the key never reaches the key handler,
+       so clear the gesture guard here as a safety net. */
+    if (code == LV_EVENT_RELEASED) {
+        s_gesture_down = false;
+    }
 }
 
 static void key_event_handler(lv_event_t *event)
@@ -199,19 +210,19 @@ static void key_event_handler(lv_event_t *event)
         return;
     }
 
-    /* A press is only meaningful once per gesture. LVGL can deliver PRESSED
-       again if the finger leaves and re-enters the same key, and the desktop
-       would run the action each time. */
-    static bool key_down_reported;
-
+    /* Report exactly one down/up pair per physical gesture.
+       The guard must be about the gesture, not the key: a per-key flag made
+       the first tap get swallowed whenever another key's release had not been
+       seen yet. s_gesture_down is cleared on release, so the next press - on
+       any key - always reports. */
     if (code == LV_EVENT_PRESSED) {
-        if (key_down_reported) {
+        if (s_gesture_down) {
             return;
         }
 
-        key_down_reported = true;
+        s_gesture_down = true;
     } else {
-        key_down_reported = false;
+        s_gesture_down = false;
     }
 
     const int index = (int)(intptr_t)lv_event_get_user_data(event);

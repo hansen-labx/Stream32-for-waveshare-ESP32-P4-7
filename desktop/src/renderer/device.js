@@ -1239,7 +1239,19 @@ class DeviceController {
     return this.broadcastDisplayPolicy();
   }
 
+  // 常驻进程独占串口，页面不再自己连（否则双会话互相覆盖布局）。
+  // 刷写路径会临时让常驻断开，那条路径仍然用 Web Serial。
+  residentOwnsSerial() {
+    return Boolean(this.api?.serialStatus);
+  }
+
   async reconnectAuthorizedDevice(force = false) {
+    // 串口由常驻进程持有：这里再用 Web Serial 打开会形成第二个会话，
+    // 两边下发不同布局互相覆盖（切 A 显示 B 就是这么来的）。
+    if (this.residentOwnsSerial()) {
+      return;
+    }
+
     if (
       this.busy ||
       this.operation ||
