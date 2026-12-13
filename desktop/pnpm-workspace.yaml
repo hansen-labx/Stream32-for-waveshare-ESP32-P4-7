@@ -1,0 +1,10 @@
+# pnpm 11 从 workspace 配置读取 nodeLinker，不再读 .npmrc。
+#
+# 必须是扁平（hoisted）布局，等同 npm：Electron 主进程按 Node 的传统解析
+# 规则 require() 传递依赖，pnpm 的符号链接结构下它找不到（例如
+# electron-updater 依赖的 fs-extra），启动直接报
+#   Error: Cannot find module 'fs-extra'
+#
+# 另外 electron-builder 打包时也需要能遍历到 app-builder-lib 等所有依赖，
+# 非扁平结构会让它找不到而被判定为构建失败。
+nodeLinker: hoisted
