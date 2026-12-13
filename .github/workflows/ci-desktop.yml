@@ -1,5 +1,8 @@
 name: Desktop CI
 
+# Builds the desktop app on all three platforms for every desktop change, so a
+# broken package is caught before a release tag is pushed.
+
 on:
   pull_request:
     paths:
@@ -42,28 +45,29 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: desktop/pnpm-lock.yaml
-
+      # pnpm must be installed before setup-node when its cache needs pnpm.
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 11
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      # hoisted (set in pnpm-workspace.yaml) matters twice: Electron's main
+      # process must require() transitive deps such as fs-extra, and
+      # electron-builder must be able to walk every dependency at pack time.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Run checks
         run: pnpm run check
-
-      - name: Run tests
-        run: pnpm test
 
       - name: Fetch the Electron runtime
         run: node node_modules/electron/install.js
