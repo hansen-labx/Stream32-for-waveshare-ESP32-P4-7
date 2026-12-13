@@ -15,6 +15,9 @@ import (
 //
 // 方法名与旧版 preload.js 暴露给页面的接口一一对应，所以配置页代码
 // 不需要为换后端做任何改动。
+// errNotReady is returned when a subsystem has not been wired yet.
+var errNotReady = errors.New("service not ready")
+
 func (s *server) dispatch(method string, args []any) (any, error) {
 	switch method {
 	// ── 语言与显示 ──────────────────────────────────────────────────────
@@ -96,6 +99,61 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 		return map[string]any{"devices": listAudioDevices()}, nil
 	case "listAudioApps":
 		return map[string]any{"apps": []any{}}, nil
+
+	// ── 串口：常驻链路 ──────────────────────────────────────────────────
+	//
+	// 串口由外壳长期持有，页面只是配置界面。关闭页面不再断开板子，
+	// 按键动作由本进程执行。
+	case "serialConnect":
+		// serialConnect(portName) -> status
+		if s.link == nil {
+			return nil, errNotReady
+		}
+
+		if err := s.link.Open(stringArg(args, 0)); err != nil {
+			return nil, err
+		}
+
+		return s.link.Status(), nil
+
+	case "serialDisconnect":
+		if s.link == nil {
+			return nil, errNotReady
+		}
+
+		return nil, s.link.Close()
+
+	case "serialStatus":
+		if s.link == nil {
+			return nil, errNotReady
+		}
+
+		return s.link.Status(), nil
+
+	case "serialWrite":
+		// serialWrite(line) -> {written: n}
+		if s.link == nil {
+			return nil, errNotReady
+		}
+
+		line := stringArg(args, 0)
+
+		if !strings.HasSuffix(line, "\n") {
+			line += "\n"
+		}
+
+		written, err := s.link.Write([]byte(line))
+
+		if err != nil {
+			return nil, err
+		}
+
+		return map[string]any{"written": written}, nil
+
+	case "serialSetTarget":
+		// serialSetTarget(deviceId, profileId, page)
+		setActiveTarget(stringArg(args, 0), stringArg(args, 1), intArg(args, 2, 0))
+		return map[string]any{"ok": true}, nil
 
 	// ── 串口 ────────────────────────────────────────────────────────────
 	//

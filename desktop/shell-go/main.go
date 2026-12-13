@@ -74,6 +74,11 @@ type server struct {
 
 	// serial coordinates the "pick a port" round trip with the page.
 	serial *serialBridge
+
+	// link owns the serial port for the whole process lifetime. The page no
+	// longer speaks Web Serial directly: closing the configuration page used to
+	// drop the connection and leave the board's keys dead.
+	link *serialLink
 }
 
 func main() {
@@ -125,6 +130,15 @@ func main() {
 		events: newEventHub(),
 		serial: newSerialBridge(),
 	}
+
+	// The resident link needs the event hub, so it is wired after the struct.
+	srv.link = newSerialLink(logger, srv.events)
+	setActionStore(store)
+	logSerialSummary(logger)
+
+	// Reconnect the board without waiting for the page: the whole point of the
+	// resident link is that keys work with the configuration page closed.
+	go srv.autoConnectSerial()
 
 	if err := srv.listen(); err != nil {
 		fatal(logger, "cannot start local service: %v", err)

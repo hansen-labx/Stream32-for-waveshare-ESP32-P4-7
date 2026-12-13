@@ -257,6 +257,13 @@ func (s *Store) SetCompanionSettings(incoming map[string]any) error {
 // ── Deck 数据 ───────────────────────────────────────────────────────────────
 
 // Decks 返回完整的 decks.json 内容。
+// Settings returns the raw settings.json contents.
+// The resident serial link reads the last known port list from here so it
+// can reconnect the board without the configuration page being open.
+func (s *Store) Settings() map[string]any {
+	return s.readMap("settings.json")
+}
+
 func (s *Store) Decks() map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()

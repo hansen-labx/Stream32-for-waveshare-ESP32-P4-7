@@ -238,7 +238,10 @@ static void reload_artwork(const deck_page_t *page, int key_px)
         crcs[index] = page->keys[index].used ? page->keys[index].image_crc : 0;
     }
 
-    deck_artwork_release();
+    /* No release() here on purpose. Unloading everything first drops each
+       image for as long as the flash read takes, which the eye sees as the
+       artwork blinking on every page switch. deck_artwork_load() frees only
+       the slots the new page cannot reuse. */
     deck_artwork_load(crcs, count, key_px);
 }
 
@@ -423,7 +426,7 @@ static void build_page_locked(uint8_t page_index)
         if ((key->used || live) && label_text[0] != '\0') {
             lv_obj_t *label_obj = lv_label_create(cell);
 
-            lv_label_set_text(label_obj, label_text);lv_label_set_text(label_obj, label_text);
+            lv_label_set_text(label_obj, label_text);
             /* User labels can be Chinese; the built-in Montserrat font has no
                CJK glyphs and renders them as garbage. Use the board font when
                one was registered. */
@@ -473,8 +476,11 @@ static void build_page_locked(uint8_t page_index)
         }
     }
 
-    /* A sync that lands mid-wipe stages the grid without lifting the lock. */
-    if (!s_clean_active) {
+    /* A sync that lands mid-wipe stages the grid without lifting the lock.
+       Only load the screen on the first build: lv_screen_load() invalidates
+       the whole panel, and re-loading an already active screen forces a full
+       1024x600 redraw that shows up as a flash on every page switch. */
+    if (!s_clean_active && !s_active) {
         lv_screen_load(s_deck_screen);
     }
 

@@ -7,6 +7,9 @@
 
 static const char *TAG = "deck_artwork";
 static uint8_t *s_buffers[DECK_MAX_KEYS];
+/* CRC of the artwork currently in each slot. Lets a page switch keep an
+   image that is already resident instead of freeing and re-reading it. */
+static uint32_t s_crcs[DECK_MAX_KEYS];
 static lv_image_dsc_t s_descriptors[DECK_MAX_KEYS];
 
 void deck_artwork_release(void)
@@ -17,6 +20,8 @@ void deck_artwork_release(void)
             s_buffers[index] = NULL;
         }
     }
+
+    memset(s_crcs, 0, sizeof(s_crcs));
 }
 
 void deck_artwork_load(const uint32_t *crcs, int count, int key_px)
@@ -27,11 +32,36 @@ void deck_artwork_load(const uint32_t *crcs, int count, int key_px)
         count = DECK_MAX_KEYS;
     }
 
+    /* Two passes. First mark which existing slots can be kept, so switching
+       between two pages does not free and re-read images that are already
+       resident - that free/reload gap is what the user sees as a flicker.
+       Then only load the slots that are genuinely missing. */
+    bool keep[DECK_MAX_KEYS] = {false};
+
     for (int index = 0; index < count; index++) {
+        if (crcs[index] != 0 && s_buffers[index] != NULL &&
+            s_crcs[index] == crcs[index]) {
+            keep[index] = true;
+        }
+    }
+
+    /* Free only what the new page cannot use. */
+    for (int index = 0; index < DECK_MAX_KEYS; index++) {
+        if (!keep[index] && s_buffers[index] != NULL) {
+            heap_caps_free(s_buffers[index]);
+            s_buffers[index] = NULL;
+            s_crcs[index] = 0;
+        }
+    }
+
+    for (int index = 0; index < count; index++) {
+        if (keep[index] || crcs[index] == 0) {
+            continue;
+        }
+
         uint32_t stored_size = 0;
 
-        if (crcs[index] == 0 ||
-            !deck_storage_slot_find(crcs[index], &stored_size) ||
+        if (!deck_storage_slot_find(crcs[index], &stored_size) ||
             stored_size != size) {
             continue;
         }
@@ -48,11 +78,13 @@ void deck_artwork_load(const uint32_t *crcs, int count, int key_px)
             continue;
         }
 
-        if (deck_storage_slot_read(crcs[index], s_buffers[index], size) !=
-            ESP_OK) {
+        if (deck_storage_slot_read(crcs[index], s_buffers[index], size) != ESP_OK) {
             heap_caps_free(s_buffers[index]);
             s_buffers[index] = NULL;
+            continue;
         }
+
+        s_crcs[index] = crcs[index];
     }
 }
 

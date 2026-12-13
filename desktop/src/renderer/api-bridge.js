@@ -92,6 +92,12 @@
     saveDeck: 2,
     saveDeckProfiles: 2,
     selectSerialPort: 2,
+    // 常驻串口：串口由外壳长期持有，页面关掉也不影响板子按键。
+    serialConnect: 1,
+    serialDisconnect: 0,
+    serialStatus: 0,
+    serialWrite: 1,
+    serialSetTarget: 3,
     sendCompanionKeyPress: 3,
     setAutoStart: 1,
     setCompanionSettings: 1,
@@ -190,6 +196,9 @@
   // 外壳可能推送的事件名，与 preload.js 的 onXxx 一一对应。
   const EVENT_NAMES = [
     'serial:port-list',
+    'serial:status',
+    'serial:hello',
+    'serial:press',
     'focus:changed',
     'focus:status',
     'updater:status',
@@ -201,6 +210,9 @@
   ];
 
   api.onSerialPortList = (callback) => on('serial:port-list', callback);
+  api.onSerialStatus = (callback) => on('serial:status', callback);
+  api.onSerialHello = (callback) => on('serial:hello', callback);
+  api.onSerialPress = (callback) => on('serial:press', callback);
   api.onFocusChange = (callback) => on('focus:changed', callback);
   api.onFocusStatus = (callback) => on('focus:status', callback);
   api.onUpdateStatus = (callback) => on('updater:status', callback);
