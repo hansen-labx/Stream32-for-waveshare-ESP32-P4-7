@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
-	"time"
 )
 
 // macOS 与 Linux 的共用实现。
@@ -177,24 +176,7 @@ X-GNOME-Autostart-enabled=true
 
 // ── 托盘 ────────────────────────────────────────────────────────────────────
 
-// runTray 在非 Windows 平台上退化为「后台常驻 + 启动时打开浏览器」。
-//
-// 跨平台的系统托盘需要各自的 GUI 框架（macOS 的 NSStatusBar、Linux 的
-// libappindicator），为了保持单文件零依赖，这里先不做托盘：
-// 用户用浏览器书签访问配置页，进程在后台常驻。
-func runTray(s *server) {
-	fmt.Printf("%s 已启动。配置页: %s\n", appName, s.baseURL)
-	fmt.Println("按 Ctrl+C 退出。")
 
-	// 保持进程存活
-	for {
-		time.Sleep(time.Hour)
-	}
-}
-
-func notifyError(title, message string) {
-	fmt.Fprintf(os.Stderr, "%s: %s\n", title, message)
-}
 
 // ── 小工具 ──────────────────────────────────────────────────────────────────
 

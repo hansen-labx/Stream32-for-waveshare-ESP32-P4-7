@@ -31,7 +31,13 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 	case "getAutoStart":
 		return autoStartEnabled(), nil
 	case "setAutoStart":
-		return nil, setAutoStart(boolArg(args, 0))
+		err := setAutoStart(boolArg(args, 0))
+
+		if err != nil {
+			s.logger.Printf("setAutoStart(%v) failed: %v", boolArg(args, 0), err)
+		}
+
+		return nil, err
 
 	// ── 设备与 Deck ─────────────────────────────────────────────────────
 	case "listDecks":

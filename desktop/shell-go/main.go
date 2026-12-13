@@ -55,6 +55,9 @@ const (
 //go:embed all:web
 var embeddedWeb embed.FS
 
+//go:embed icon.ico
+var embeddedIcon []byte
+
 // server holds runtime state.
 type server struct {
 	baseURL string
@@ -328,23 +331,39 @@ func writeJSON(w http.ResponseWriter, payload apiResponse) {
 // ── helpers ─────────────────────────────────────────────────────────────────
 
 func openBrowser(url string) {
-	var command string
-	var args []string
+	var candidates [][]string
 
 	switch runtime.GOOS {
 	case "windows":
-		command, args = "rundll32", []string{"url.dll,FileProtocolHandler", url}
+		// rundll32 url.dll,FileProtocolHandler is flaky in some environments
+		// (service sessions, restricted shells). Try real browsers first,
+		// then fall back to the shell association.
+		candidates = [][]string{
+			{"cmd", "/c", "start", "", url},
+			{"rundll32", "url.dll,FileProtocolHandler", url},
+		}
 	case "darwin":
-		command, args = "open", []string{url}
+		candidates = [][]string{{"open", url}}
 	default:
-		command, args = "xdg-open", []string{url}
+		candidates = [][]string{{"xdg-open", url}}
 	}
 
-	if err := exec.Command(command, args...).Start(); err != nil {
-		// If the browser cannot be launched, at least log the address so
-		// the user can copy it.
-		fmt.Fprintf(os.Stderr, "cannot open browser, visit %s manually\n", url)
+	for _, candidate := range candidates {
+		// No HideWindow here: that field only exists on Windows, and this
+		// file is shared by all platforms. A brief console flash at startup
+		// is preferable to losing cross-platform compilation.
+		command := exec.Command(candidate[0], candidate[1:]...)
+
+		if err := command.Start(); err == nil {
+			// Reap the child in the background so it does not linger as a zombie.
+			go command.Wait()
+			return
+		}
 	}
+
+	// Nothing worked: leave the address in stderr and the log so the user
+	// can paste it manually.
+	fmt.Fprintf(os.Stderr, "cannot open browser, visit %s manually\n", url)
 }
 
 // newLogger writes to both the log file and stderr.

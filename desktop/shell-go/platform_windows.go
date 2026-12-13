@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -439,11 +437,12 @@ const runKeyPath = `Software\Microsoft\Windows\CurrentVersion\Run`
 const runValueName = "Stream32"
 
 func autoStartEnabled() bool {
-	output, err := exec.Command(
+	// reg.exe returns exit code 0 when the value exists and 1 when it does
+	// not. Do not parse the output text: it is localised and arrives in the
+	// OEM code page, so a substring match against an ASCII name is brittle.
+	return exec.Command(
 		"reg", "query", `HKCU\`+runKeyPath, "/v", runValueName,
-	).Output()
-
-	return err == nil && strings.Contains(string(output), runValueName)
+	).Run() == nil
 }
 
 func setAutoStart(enabled bool) error {
@@ -454,53 +453,31 @@ func setAutoStart(enabled bool) error {
 			return err
 		}
 
-		return exec.Command(
+		// No HideWindow: in a GUI-subsystem process this attribute can make
+		// the child's console setup fail with exit status 1 on some systems.
+		add := exec.Command(
 			"reg", "add", `HKCU\`+runKeyPath, "/v", runValueName, "/t", "REG_SZ",
 			"/d", `"`+executable+`" --autostart`, "/f",
-		).Run()
+		)
+		output, err := add.CombinedOutput()
+		if err != nil {
+			// Surface the real reg.exe message; "exit status 1" alone tells
+			// the user nothing and is impossible to diagnose.
+			return fmt.Errorf("reg add failed: %v (%s)", err, strings.TrimSpace(string(output)))
+		}
+		return nil
 	}
 
-	return exec.Command("reg", "delete", `HKCU\`+runKeyPath, "/v", runValueName, "/f").Run()
+	remove := exec.Command("reg", "delete", `HKCU\`+runKeyPath, "/v", runValueName, "/f")
+	output, err := remove.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("reg delete failed: %v (%s)", err, strings.TrimSpace(string(output)))
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
 // Tray
 // ---------------------------------------------------------------------------
 
-// runTray hosts the tray icon on Windows.
-//
-// Win32 windows and message queues are per-thread, while Go schedules
-// goroutines across OS threads. Without pinning, RegisterClass, CreateWindow
-// and GetMessage land on three different threads: the icon registers but
-// never receives clicks, or does not show at all.
-//
-// So the goroutine is locked to one OS thread for the whole message loop.
-// The main goroutine is free for the HTTP service.
-func runTray(s *server) {
-	done := make(chan struct{})
 
-	go func() {
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-
-		// Give the HTTP service a moment to come up first.
-		time.Sleep(200 * time.Millisecond)
-
-		trayLoop(s)
-		close(done)
-	}()
-
-	<-done
-}
-
-func notifyError(title, message string) {
-	titlePtr, _ := syscall.UTF16PtrFromString(title)
-	messagePtr, _ := syscall.UTF16PtrFromString(message)
-
-	procMessageBox.Call(
-		0,
-		uintptr(unsafe.Pointer(messagePtr)),
-		uintptr(unsafe.Pointer(titlePtr)),
-		mbIconError,
-	)
-}

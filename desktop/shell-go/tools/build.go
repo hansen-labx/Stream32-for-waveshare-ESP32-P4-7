@@ -128,10 +128,18 @@ func build(item target) {
 	}
 
 	command := exec.Command("go", "build", "-trimpath", "-ldflags", ldflags, "-o", output, ".")
+
+	// The Windows tray uses systray, which wraps native Win32 calls and needs
+	// cgo enabled. macOS/Linux run headless (tray_unix.go) and stay pure Go,
+	// so they can be cross-compiled without a platform toolchain.
+	cgo := "0"
+	if item.goos == "windows" {
+		cgo = "1"
+	}
 	command.Env = append(os.Environ(),
 		"GOOS="+item.goos,
 		"GOARCH="+item.goarch,
-		"CGO_ENABLED=0",
+		"CGO_ENABLED="+cgo,
 	)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr
