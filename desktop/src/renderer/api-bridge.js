@@ -74,6 +74,8 @@
     listPluginCatalog: 1,
     listPlugins: 1,
     listPullRequestBuilds: 0,
+    listTemplates: 0,
+    loadTemplate: 5,
     logDiagnosticLine: 2,
     openCommunityShareGuide: 0,
     openLogs: 0,

@@ -28,13 +28,26 @@ var (
 	procGetForeground      = user32.NewProc("GetForegroundWindow")
 	procGetWindowThreadPID = user32.NewProc("GetWindowThreadProcessId")
 	procMessageBox         = user32.NewProc("MessageBoxW")
+	procGetSystemMetrics   = user32.NewProc("GetSystemMetrics")
 )
 
 const (
 	inputKeyboard   = 1
+	inputMouse      = 0
 	keyEventKeyUp   = 0x0002
 	keyEventUnicode = 0x0004
 	mbIconError     = 0x00000010
+
+	// Win32 MOUSEEVENTF flags.
+	mouseEventMove     = 0x0001
+	mouseEventLeftDown = 0x0002
+	mouseEventLeftUp   = 0x0004
+	mouseEventRightDown = 0x0008
+	mouseEventRightUp  = 0x0010
+	mouseEventMiddleDown = 0x0020
+	mouseEventMiddleUp = 0x0040
+	mouseEventWheel    = 0x0800
+	mouseEventAbsolute = 0x8000
 )
 
 type keybdInput struct {
@@ -50,11 +63,43 @@ type keybdInput struct {
 //
 // The padding is explicit rather than left to the compiler because SendInput
 // silently fails when cbSize does not match what the OS expects.
-type input struct {
+// mouseInput mirrors Win32 MOUSEINPUT: dx, dy, mouseData, dwFlags, time,
+// dwExtraInfo (24 bytes on 64-bit).
+type mouseInput struct {
+	dx        int32
+	dy        int32
+	mouseData uint32
+	flags     uint32
+	time      uint32
+	extraInfo uintptr
+}
+
+// fullInput is a union big enough for either keyboard or mouse INPUT.
+// Putting both at the same offset reproduces the native INPUT union layout.
+type fullInput struct {
 	inputType uint32
 	_         uint32
-	ki        keybdInput
-	_         [8]byte
+	union     [32]byte
+}
+
+func keyboardInput(keyboard keybdInput) fullInput {
+	var result fullInput
+	result.inputType = inputKeyboard
+	copy(result.union[:], structBytes(keyboard))
+	return result
+}
+
+func mouseInputEvent(mouse mouseInput) fullInput {
+	var result fullInput
+	result.inputType = inputMouse
+	copy(result.union[:], structBytes(mouse))
+	return result
+}
+
+func structBytes(value any) []byte {
+	size := unsafe.Sizeof(value)
+	slice := unsafe.Slice((*byte)(unsafe.Pointer(&value)), int(size))
+	return slice
 }
 
 func hotkeySupported() bool    { return true }
@@ -92,7 +137,7 @@ func sendHotkey(keys string) error {
 		}
 	}
 
-	var events []input
+	var events []fullInput
 
 	for _, modifier := range modifiers {
 		events = append(events, makeKeyEvent(modifier, false))
@@ -121,59 +166,175 @@ func sendText(text string) error {
 		return nil
 	}
 
-	events := make([]input, 0, len(text)*2)
+	events := make([]fullInput, 0, len(text)*2)
 
 	for _, char := range []rune(text) {
 		for _, flag := range []uint32{keyEventUnicode, keyEventUnicode | keyEventKeyUp} {
-			events = append(events, input{
-				inputType: inputKeyboard,
-				ki: keybdInput{
-					scan:  uint16(char),
-					flags: flag,
-				},
-			})
+			events = append(events, keyboardInput(keybdInput{scan: uint16(char), flags: flag}))
 		}
 	}
 
 	return sendInputs(events)
 }
 
-func sendMediaKey(operation string) error {
-	var code uint16
 
-	switch strings.ToLower(operation) {
-	case "play-pause":
-		code = 0xB3
-	case "next":
-		code = 0xB0
-	case "previous":
-		code = 0xB1
-	case "stop":
-		code = 0xB2
+// sendMouseClick clicks a mouse button one or more times.
+func sendMouseClick(button string, clicks int) error {
+	var downFlag, upFlag uint32
+
+	switch strings.ToLower(button) {
+	case "right", "secondary":
+		downFlag, upFlag = mouseEventRightDown, mouseEventRightUp
+	case "middle":
+		downFlag, upFlag = mouseEventMiddleDown, mouseEventMiddleUp
 	default:
-		return fmt.Errorf("unknown media operation: %s", operation)
+		downFlag, upFlag = mouseEventLeftDown, mouseEventLeftUp
 	}
 
-	return sendInputs([]input{
+	events := []fullInput{}
+
+	for i := 0; i < clicks; i++ {
+		events = append(events,
+			mouseInputEvent(mouseInput{flags: downFlag}),
+			mouseInputEvent(mouseInput{flags: upFlag}),
+		)
+	}
+
+	return sendInputs(events)
+}
+
+// sendMouseMove moves the cursor to an absolute position or by a relative delta.
+func sendMouseMove(x, y int, absolute bool) error {
+	if absolute {
+		screenX := GetSystemMetrics(0)
+		screenY := GetSystemMetrics(1)
+
+		if screenX <= 0 || screenY <= 0 {
+			return fmt.Errorf("cannot read screen size")
+		}
+
+		absoluteX := int32(float64(x) * 65535.0 / float64(screenX))
+		absoluteY := int32(float64(y) * 65535.0 / float64(screenY))
+
+		return sendInputs([]fullInput{
+			mouseInputEvent(mouseInput{
+				dx: absoluteX,
+				dy: absoluteY,
+				flags: mouseEventMove | mouseEventAbsolute,
+			}),
+		})
+	}
+
+	return sendInputs([]fullInput{
+		mouseInputEvent(mouseInput{dx: int32(x), dy: int32(y), flags: mouseEventMove}),
+	})
+}
+
+// sendMouseScroll sends a wheel scroll. Each notch is 120 units.
+func sendMouseScroll(x, y int, direction string) error {
+	notches := 1
+	if direction == "down" {
+		notches = -1
+	}
+
+	return sendInputs([]fullInput{
+		mouseInputEvent(mouseInput{
+			dx: int32(x),
+			dy: int32(y),
+			mouseData: uint32(int32(notches * 120)),
+			flags: mouseEventWheel,
+		}),
+	})
+}
+func sendMediaKey(operation string) error {
+	// Values match keymap.js MEDIA_VK exactly.
+	var code uint16
+
+	switch strings.ToLower(strings.TrimSpace(operation)) {
+	case "mute":
+		code = 0xAD
+	case "next":
+		code = 0xB0
+	case "play-pause":
+		code = 0xB3
+	case "previous":
+		code = 0xB1
+	case "volume-down":
+		code = 0xAE
+	case "volume-up":
+		code = 0xAF
+	default:
+		return fmt.Errorf("unknown media command: %s", operation)
+	}
+
+	return sendInputs([]fullInput{
 		makeKeyEvent(code, false),
 		makeKeyEvent(code, true),
 	})
 }
 
-func makeKeyEvent(vk uint16, up bool) input {
+// sendHotkeyParts accepts the modifier list built from the page's boolean
+// fields plus a "down:KEY" token for the main key.
+func sendHotkeyParts(parts []string) error {
+	if len(parts) == 0 {
+		return fmt.Errorf("empty hotkey")
+	}
+
+	var modifiers []uint16
+	var mainKey uint16
+
+	for _, part := range parts {
+		if strings.HasPrefix(part, "down:") {
+			code, err := virtualKey(strings.TrimPrefix(part, "down:"))
+
+			if err != nil {
+				return err
+			}
+
+			mainKey = code
+			continue
+		}
+
+		code, err := virtualKey(part)
+
+		if err != nil {
+			return err
+		}
+
+		modifiers = append(modifiers, code)
+	}
+
+	if mainKey == 0 {
+		return fmt.Errorf("hotkey has no main key")
+	}
+
+	events := []fullInput{}
+
+	for _, modifier := range modifiers {
+		events = append(events, makeKeyEvent(modifier, false))
+	}
+
+	events = append(events, makeKeyEvent(mainKey, false))
+	events = append(events, makeKeyEvent(mainKey, true))
+
+	for i := len(modifiers) - 1; i >= 0; i-- {
+		events = append(events, makeKeyEvent(modifiers[i], true))
+	}
+
+	return sendInputs(events)
+}
+
+func makeKeyEvent(vk uint16, up bool) fullInput {
 	flags := uint32(0)
 
 	if up {
 		flags = keyEventKeyUp
 	}
 
-	return input{
-		inputType: inputKeyboard,
-		ki:        keybdInput{vk: vk, flags: flags},
-	}
+	return keyboardInput(keybdInput{vk: vk, flags: flags})
 }
 
-func sendInputs(events []input) error {
+func sendInputs(events []fullInput) error {
 	if len(events) == 0 {
 		return nil
 	}
@@ -481,3 +642,9 @@ func setAutoStart(enabled bool) error {
 // ---------------------------------------------------------------------------
 
 
+
+
+func GetSystemMetrics(index int) int {
+	result, _, _ := procGetSystemMetrics.Call(uintptr(index))
+	return int(result)
+}

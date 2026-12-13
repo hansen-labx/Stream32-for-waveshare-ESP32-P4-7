@@ -89,6 +89,12 @@ func main() {
 		return
 	}
 
+	// The Windows tray library writes its icon to os.TempDir(). On locked-down
+	// machines %TEMP% can be non-writable, which makes SetIcon fail and kills
+	// the tray before the app is usable. Check it and fall back to a folder
+	// next to the executable - the same place config lives.
+	ensureWritableTemp()
+
 	logger, closeLog := newLogger()
 	defer closeLog()
 
@@ -396,6 +402,36 @@ func newLogger() (*log.Logger, func()) {
 
 	logger := log.New(io.MultiWriter(file, os.Stderr), "", log.LstdFlags)
 	return logger, func() { file.Close() }
+}
+
+// ensureWritableTemp guarantees os.TempDir() points somewhere this process can
+// actually create files. The systray library drops a temporary icon there on
+// Windows; if %TEMP% is denied, SetIcon fails and the tray never appears.
+func ensureWritableTemp() {
+	candidate := os.TempDir()
+	probe := filepath.Join(candidate, "stream32-write-probe")
+
+	if err := os.WriteFile(probe, []byte("ok"), 0o644); err == nil {
+		_ = os.Remove(probe)
+		return
+	}
+
+	// Fall back to a folder beside the executable, which is always writable
+	// for a single-file portable app.
+	executable, err := os.Executable()
+	if err != nil {
+		return
+	}
+
+	fallback := filepath.Join(filepath.Dir(executable), "config", "tmp")
+
+	if err := os.MkdirAll(fallback, 0o755); err != nil {
+		return
+	}
+
+	os.Setenv("TMP", fallback)
+	os.Setenv("TEMP", fallback)
+	os.Setenv("TMPDIR", fallback)
 }
 
 // configDir returns the directory holding decks.json and settings.json.

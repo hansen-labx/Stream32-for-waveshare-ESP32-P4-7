@@ -67,6 +67,7 @@ func runAction(action map[string]any, context map[string]any) error {
 		return nil
 
 	case "launch":
+		// The page sends {type:"launch", command:"..."}.
 		return launchApp(action)
 
 	case "url":
@@ -79,33 +80,120 @@ func runAction(action map[string]any, context map[string]any) error {
 		openURL(url)
 		return nil
 
-	case "command":
-		return runCommand(action)
-
 	case "hotkey":
-		keys, _ := action["keys"].(string)
-		return sendHotkey(keys)
+		// Page sends {type, key, alt, ctrl, meta, shift} - NOT a "keys" string.
+		return sendHotkeyAction(action)
 
 	case "text":
 		text, _ := action["text"].(string)
 		return sendText(text)
 
-	case "sequence":
-		go runSequence(action, context)
-		return nil
+	case "mouse":
+		return runMouseAction(action)
+
+	case "media":
+		// Page sends {type, command} where command is one of the MEDIA_VK keys.
+		command := stringField(action, "command")
+		if command == "" {
+			command = stringField(action, "operation") // legacy alias
+		}
+		return sendMediaKey(command)
 
 	case "audio":
 		return runAudioAction(action)
 
-	case "media":
-		operation, _ := action["operation"].(string)
-		return sendMediaKey(operation)
+	case "multi", "sequence":
+		// Renderer-only actions arrive already expanded, but accept both.
+		go runSequence(action, context)
+		return nil
 
 	case "plugin":
 		return errors.New("插件动作需要插件系统支持，当前版本暂未启用")
 
 	default:
 		return fmt.Errorf("动作类型 %s 尚未实现", actionType)
+	}
+}
+
+// sendHotkeyAction translates the page's {key, ctrl, alt, shift, meta} form
+// into the modifier+key sequence used by the platform input injector.
+func sendHotkeyAction(action map[string]any) error {
+	keyName := stringField(action, "key")
+
+	if keyName == "" {
+		return errors.New("快捷键缺少主键")
+	}
+
+	parts := []string{}
+
+	if boolField(action, "ctrl") {
+		parts = append(parts, "ctrl")
+	}
+
+	if boolField(action, "alt") {
+		parts = append(parts, "alt")
+	}
+
+	if boolField(action, "shift") {
+		parts = append(parts, "shift")
+	}
+
+	if boolField(action, "meta") {
+		parts = append(parts, "win")
+	}
+
+	parts = append(parts, "down:"+keyName)
+
+	return sendHotkeyParts(parts)
+}
+
+// runMouseAction implements the four mouse operations the editor offers.
+func runMouseAction(action map[string]any) error {
+	operation := stringField(action, "operation")
+
+	switch operation {
+	case "click":
+		button := stringField(action, "button")
+		if button == "" {
+			button = "left"
+		}
+		clicks := intField(action, "clicks", 1)
+		if clicks < 1 {
+			clicks = 1
+		}
+		return sendMouseClick(button, clicks)
+
+	case "move-absolute":
+		return sendMouseMove(intField(action, "x", 0), intField(action, "y", 0), true)
+
+	case "move-relative":
+		return sendMouseMove(intField(action, "x", 0), intField(action, "y", 0), false)
+
+	case "scroll":
+		return sendMouseScroll(
+			intField(action, "x", 0),
+			intField(action, "y", 0),
+			stringField(action, "direction"),
+		)
+
+	default:
+		return fmt.Errorf("未知的鼠标操作: %s", operation)
+	}
+}
+
+func boolField(data map[string]any, key string) bool {
+	value, _ := data[key].(bool)
+	return value
+}
+
+func intField(data map[string]any, key string, fallback int) int {
+	switch value := data[key].(type) {
+	case float64:
+		return int(value)
+	case int:
+		return value
+	default:
+		return fallback
 	}
 }
 

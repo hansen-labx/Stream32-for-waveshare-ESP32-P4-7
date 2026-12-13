@@ -897,56 +897,34 @@
         </section>
 
         <section id="view-settings" class="view" aria-label="Settings" hidden>
-          <details class="card settings-card plugin-manager-card" open>
+          <details class="card settings-card template-manager-card" open>
             <summary class="card-summary">
-              <h2>Action plugins</h2>
+              <h2>按键配置模板</h2>
             </summary>
             <div class="card-body">
-              <div class="plugin-manager-heading">
-                <div>
-                  <p class="field-label">Curated JSON plugins</p>
-                  <p class="helper">
-                    Install reviewed declarative manifests. Plugins cannot run
-                    JavaScript, native code, commands, or shell operations.
-                  </p>
-                </div>
-                <button
-                  id="plugin-catalog-refresh"
-                  class="button button-secondary"
-                  type="button"
-                >
-                  Refresh
-                </button>
-              </div>
-              <p
-                id="plugin-catalog-status"
-                class="helper plugin-catalog-status"
-                aria-live="polite"
-              >
-                Loading curated plugins…
+              <p class="helper">
+                原版的插件商店已取消。这里把插件里的动作变成可直接加载的按键配置：
+                选择设备与配置组后点击「加载」，模板会填入当前页面。
+                如果模板需要的格子超过当前页面，会明确提示而不会挤掉已有按键。
               </p>
-              <div id="plugin-catalog-list" class="plugin-catalog-list"></div>
-
-              <div class="plugin-built-in-section">
-                <p class="field-label">Built into Stream32</p>
-                <div id="plugin-built-in-list" class="plugin-built-in-list"></div>
-              </div>
-
-              <div class="plugin-manual-section">
-                <p class="field-label">Manual manifests</p>
-                <p id="plugin-manual-instructions" class="helper">
-                  You can also copy a trusted JSON manifest into your user
-                  plugin directory, then reload.
-                </p>
-                <button
-                  id="plugin-manual-reload"
-                  class="button button-quiet"
-                  type="button"
-                >
-                  Reload manual plugins
+              <div class="template-load-row">
+                <label>
+                  <span class="field-label">设备</span>
+                  <select id="template-device"></select>
+                </label>
+                <label>
+                  <span class="field-label">配置组</span>
+                  <select id="template-profile"></select>
+                </label>
+                <button id="template-refresh" class="button button-secondary" type="button">
+                  刷新模板
                 </button>
               </div>
+              <p id="template-status" class="helper" aria-live="polite"></p>
+              <div id="template-list" class="template-list"></div>
             </div>
+          </details>
+
           </details>
 
           <details class="card settings-card" open>

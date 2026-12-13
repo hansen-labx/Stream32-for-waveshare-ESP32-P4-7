@@ -73,6 +73,11 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 	case "importDeck":
 		// 文件选择由页面用 <input type=file> 完成
 		return map[string]any{"imported": false}, nil
+	case "listTemplates":
+		// Replaces the old plugin store: loadable key configurations.
+		return s.listTemplates(), nil
+	case "loadTemplate":
+		return s.loadTemplate(args)
 
 	// ── 动作执行 ────────────────────────────────────────────────────────
 	case "getActionCapabilities":

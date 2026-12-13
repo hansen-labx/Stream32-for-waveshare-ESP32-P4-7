@@ -2,8 +2,6 @@ const { DeckController } = require('./deck');
 const { DeviceController } = require('./device');
 const { DeviceManager } = require('./device-manager');
 const { CommunityController } = require('./community');
-const { catalogViewModel } = require('./plugin-catalog');
-
 const navItems = document.querySelectorAll('.nav-item');
 const views = new Map(
   ['deck', 'devices', 'community', 'flash', 'settings'].map((name) => [
@@ -29,6 +27,10 @@ function showView(name) {
     communityController.setDevices(deckController.devices);
     communityController.show();
   }
+
+  if (name === 'settings') {
+    loadTemplateList();
+  }
 }
 
 for (const item of navItems) {
@@ -51,15 +53,7 @@ const displayIdleControl = document.querySelector('#display-idle-timeout');
 const displayIdleCustomControl = document.querySelector('#display-idle-custom');
 const displayIdleCustomField =
   document.querySelector('#display-idle-custom-field');
-const logsOpenButton = document.querySelector('#logs-open');
-const pluginBuiltInList = document.querySelector('#plugin-built-in-list');
-const pluginCatalogList = document.querySelector('#plugin-catalog-list');
-const pluginCatalogRefresh = document.querySelector('#plugin-catalog-refresh');
-const pluginCatalogStatus = document.querySelector('#plugin-catalog-status');
-const pluginManualInstructions =
-  document.querySelector('#plugin-manual-instructions');
-const pluginManualReload = document.querySelector('#plugin-manual-reload');
-const sleepWhenLockedControl = document.querySelector('#sleep-when-locked');
+const logsOpenButton = document.querySelector('#logs-open');const sleepWhenLockedControl = document.querySelector('#sleep-when-locked');
 const updateChannelHelp = document.querySelector('#update-channel-help');
 const updateChannelSelect = document.querySelector('#update-channel');
 const updateRow = document.querySelector('.update-row');
@@ -69,159 +63,102 @@ const UPDATE_BUSY_STATES = new Set(['available', 'checking', 'downloading']);
 let updateReady = false;
 let updateSettings = { developerMode: false, updateChannel: 'stable' };
 
-function pluginSummary(plugin, source) {
-  const summary = document.createElement('div');
-  const title = document.createElement('strong');
-  const details = document.createElement('span');
-  summary.className = 'plugin-summary';
-  title.textContent = plugin.name;
-  details.textContent = `${source} · v${plugin.version}`;
-  summary.append(title, details);
-  return summary;
-}
+// Key configuration templates replace the old plugin store.
+async function loadTemplateList() {
+  const status = document.querySelector('#template-status');
+  const list = document.querySelector('#template-list');
+  const deviceSelect = document.querySelector('#template-device');
+  const profileSelect = document.querySelector('#template-profile');
+  if (!list || !status || !deviceSelect || !profileSelect) return;
 
-function renderBuiltInPlugins(plugins) {
-  pluginBuiltInList.replaceChildren();
-
-  for (const plugin of plugins) {
-    const row = document.createElement('div');
-    const badge = document.createElement('span');
-    row.className = 'plugin-built-in-row';
-    badge.className = 'plugin-state';
-    badge.dataset.state = 'built-in';
-    badge.textContent = 'Built in';
-    row.append(pluginSummary(plugin, 'Stream32'), badge);
-    pluginBuiltInList.append(row);
-  }
-}
-
-async function runPluginOperation(plugin, operation) {
-  const verb = operation === 'remove'
-    ? 'Removing'
-    : operation === 'update'
-      ? 'Updating'
-      : 'Installing';
-  pluginCatalogList.setAttribute('aria-busy', 'true');
-  pluginCatalogStatus.dataset.state = 'working';
-  pluginCatalogStatus.textContent = `${verb} ${plugin.name}…`;
-
-  try {
-    const listing = await window.stream32[
-      operation === 'remove'
-        ? 'removePlugin'
-        : operation === 'update'
-          ? 'updatePlugin'
-          : 'installPlugin'
-    ](plugin.id);
-    renderPluginCatalog(listing);
-    await deckController.reloadPlugins(false);
-  } catch (error) {
-    pluginCatalogStatus.dataset.state = 'error';
-    pluginCatalogStatus.textContent = error.message;
-  } finally {
-    pluginCatalogList.removeAttribute('aria-busy');
-  }
-}
-
-function renderPluginCatalog(listing) {
-  const view = catalogViewModel(listing);
-  pluginCatalogList.replaceChildren();
-  renderBuiltInPlugins(view.builtIn);
-  pluginManualInstructions.textContent =
-    `You can also copy a trusted JSON manifest into ${view.userDirectory}, ` +
-    'then reload manual plugins.';
-
-  for (const plugin of view.plugins) {
-    const card = document.createElement('article');
-    const header = document.createElement('div');
-    const description = document.createElement('p');
-    const badge = document.createElement('span');
-    const actions = document.createElement('div');
-    const install = document.createElement('button');
-    card.className = 'plugin-catalog-item';
-    header.className = 'plugin-catalog-item-head';
-    description.textContent = plugin.description;
-    badge.className = 'plugin-state';
-    badge.dataset.state = plugin.ui.state;
-    badge.textContent = plugin.ui.label;
-    actions.className = 'plugin-catalog-actions';
-    install.className = 'button button-secondary';
-    install.type = 'button';
-    install.textContent = plugin.ui.installLabel;
-    install.disabled = plugin.ui.installDisabled;
-    install.addEventListener('click', () =>
-      runPluginOperation(plugin, plugin.ui.installAction));
-    header.append(pluginSummary(plugin, 'Curated catalog'), badge);
-    actions.append(install);
-
-    if (plugin.ui.removable) {
-      const remove = document.createElement('button');
-      remove.className = 'button button-quiet';
-      remove.type = 'button';
-      remove.textContent = 'Remove';
-      remove.addEventListener('click', async () => {
-        const confirmed = await deckController.openConfirmDialog({
-          title: 'Remove plugin',
-          message:
-            `Remove ${plugin.name}? Saved deck references will be preserved.`,
-          confirmLabel: 'Remove plugin',
-        });
-
-        if (confirmed) {
-          runPluginOperation(plugin, 'remove');
-        }
-      });
-      actions.append(remove);
+  const devices = deckController?.devices || {};
+  const refreshProfiles = () => {
+    profileSelect.replaceChildren();
+    const device = devices[deviceSelect.value];
+    for (const [id, profile] of Object.entries(device?.profiles || {})) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = profile.name || id;
+      profileSelect.append(option);
     }
+  };
+  deviceSelect.replaceChildren();
+  for (const [id, device] of Object.entries(devices)) {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = device.name || id;
+    deviceSelect.append(option);
+  }
+  refreshProfiles();
+  deviceSelect.onchange = refreshProfiles;
 
-    card.append(header, description, actions);
-    pluginCatalogList.append(card);
+  status.dataset.state = 'working';
+  status.textContent = '加载模板…';
+  let templates = [];
+  try {
+    templates = await window.stream32.listTemplates();
+  } catch (error) {
+    status.dataset.state = 'error';
+    status.textContent = error.message;
+    return;
   }
 
-  pluginCatalogStatus.dataset.state = view.warning ? 'warning' : 'ready';
-  pluginCatalogStatus.textContent = view.warning ||
-    `${view.plugins.length} curated plugin${view.plugins.length === 1 ? '' : 's'} ` +
-      `loaded from ${view.source === 'network' ? 'GitHub' : 'the local cache'}.`;
-
-  if (view.errors.length) {
-    pluginCatalogStatus.dataset.state = 'warning';
-    pluginCatalogStatus.textContent +=
-      ` ${view.errors.length} user manifest${view.errors.length === 1 ? '' : 's'} ` +
-      'could not be loaded.';
+  list.replaceChildren();
+  for (const template of templates) {
+    const card = document.createElement('article');
+    card.className = 'template-card';
+    const title = document.createElement('h3');
+    title.textContent = template.name;
+    const desc = document.createElement('p');
+    desc.className = 'helper';
+    desc.textContent = template.description;
+    const meta = document.createElement('span');
+    meta.className = 'template-meta';
+    meta.textContent = template.rows + '×' + template.cols + '  ·  ' + (template.keys?.length || 0) + ' 键  ·  ' + (template.source || '');
+    const load = document.createElement('button');
+    load.className = 'button button-secondary';
+    load.type = 'button';
+    load.textContent = '加载';
+    load.addEventListener('click', async () => {
+      if (!deviceSelect.value || !profileSelect.value) {
+        status.dataset.state = 'error';
+        status.textContent = '请先选择设备与配置组';
+        return;
+      }
+      const profile = devices[deviceSelect.value]?.profiles?.[profileSelect.value];
+      const page = profile?.pages?.[0];
+      if (!page) {
+        status.dataset.state = 'error';
+        status.textContent = '配置组没有页面';
+        return;
+      }
+      status.dataset.state = 'working';
+      status.textContent = '正在加载 ' + template.name + '…';
+      try {
+        await window.stream32.loadTemplate(
+          deviceSelect.value, profileSelect.value, template.id, page.rows, page.cols);
+        status.dataset.state = 'ready';
+        status.textContent = '已加载 ' + template.name + '，正在刷新…';
+        // Reload the deck registry the same way initialize() does, then
+        // repaint. There is no dedicated reloadDevice() method.
+        const registry = await window.stream32.listDecks();
+        deckController.devices = registry.devices;
+        deckController.renderAll();
+        await loadTemplateList();
+      } catch (error) {
+        status.dataset.state = 'error';
+        status.textContent = error.message;
+      }
+    });
+    card.append(title, desc, meta, load);
+    list.append(card);
   }
+  status.dataset.state = 'ready';
+  status.textContent = templates.length + ' 个按键配置模板';
 }
 
-async function loadPluginCatalog(force = false) {
-  pluginCatalogRefresh.disabled = true;
-  pluginCatalogStatus.dataset.state = 'working';
-  pluginCatalogStatus.textContent = force
-    ? 'Refreshing curated plugins…'
-    : 'Loading curated plugins…';
-
-  try {
-    renderPluginCatalog(await window.stream32.listPluginCatalog(force));
-  } catch (error) {
-    pluginCatalogStatus.dataset.state = 'error';
-    pluginCatalogStatus.textContent = error.message;
-  } finally {
-    pluginCatalogRefresh.disabled = false;
-  }
-}
-
-pluginCatalogRefresh.addEventListener('click', () => loadPluginCatalog(true));
-pluginManualReload.addEventListener('click', async () => {
-  pluginManualReload.disabled = true;
-
-  try {
-    await deckController.reloadPlugins(true);
-    await loadPluginCatalog(false);
-  } catch (error) {
-    pluginCatalogStatus.dataset.state = 'error';
-    pluginCatalogStatus.textContent = error.message;
-  } finally {
-    pluginManualReload.disabled = false;
-  }
-});
+document.querySelector('#template-refresh')?.addEventListener('click', () => loadTemplateList());
+window.addEventListener('stream32-ready', () => loadTemplateList());
 
 function showUpdateStatus({ message, state }) {
   updateRow.dataset.state = state;
