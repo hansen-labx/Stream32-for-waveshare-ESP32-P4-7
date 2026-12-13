@@ -36,6 +36,14 @@ bool deck_ui_active(void);
 // from this font's line metrics.
 void deck_ui_set_label_font(const lv_font_t *font);
 
+// Tells the deck whether a host is currently attached.
+//
+// With a host attached, page switching is driven by the host's page message.
+// The firmware must not also switch locally for the same tap: doing both
+// rebuilds the grid twice per press, which the user sees as a flicker.
+// A standalone board keeps local switching.
+void deck_ui_set_host_attached(bool attached);
+
 // Runs deferred work (local goPage switches) outside LVGL context. Call
 // regularly from the USB protocol task.
 void deck_ui_poll(void);

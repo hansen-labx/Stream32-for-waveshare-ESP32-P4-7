@@ -82,6 +82,10 @@ static uint8_t s_page_count;
 static uint8_t s_visible_page;
 static bool s_active;
 static volatile int s_pending_page = -1;
+/* Set once a host completes the hello handshake. While a host is attached it
+   owns page switching (it sends a page message for the same tap), so the
+   firmware must not also switch - that double rebuild is the flicker. */
+static bool s_host_attached;
 static uint32_t s_idle_timeout_ms =
     DECK_DEFAULT_IDLE_SECONDS * 1000;
 static int64_t s_last_activity_ms;
@@ -169,21 +173,45 @@ static void screen_event_handler(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
 
-    if (code == LV_EVENT_PRESSED || code == LV_EVENT_RELEASED) {
-        (void)deck_ui_handle_touch(code == LV_EVENT_PRESSED);
+    if (code != LV_EVENT_PRESSED && code != LV_EVENT_RELEASED) {
+        return;
     }
+
+    /* Keys carry their own handler and report themselves. The screen only
+       needs the raw edge to wake the panel; if it also reported a press, one
+       physical tap would be delivered twice (key handler + bubbling here),
+       which the desktop then executes twice. */
+    (void)deck_ui_handle_touch(code == LV_EVENT_PRESSED);
 }
 
 static void key_event_handler(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
 
+    /* Only the two edges matter. LV_EVENT_ALL also delivers
+       LV_EVENT_PRESSING, which fires on every touch-read while the finger is
+       held down - that is what made one tap look like a dozen presses. */
     if (code != LV_EVENT_PRESSED && code != LV_EVENT_RELEASED) {
         return;
     }
 
     if (deck_ui_handle_touch(code == LV_EVENT_PRESSED)) {
         return;
+    }
+
+    /* A press is only meaningful once per gesture. LVGL can deliver PRESSED
+       again if the finger leaves and re-enters the same key, and the desktop
+       would run the action each time. */
+    static bool key_down_reported;
+
+    if (code == LV_EVENT_PRESSED) {
+        if (key_down_reported) {
+            return;
+        }
+
+        key_down_reported = true;
+    } else {
+        key_down_reported = false;
     }
 
     const int index = (int)(intptr_t)lv_event_get_user_data(event);
@@ -221,9 +249,13 @@ static void key_event_handler(lv_event_t *event)
 
     if (code == LV_EVENT_PRESSED && key->go_page >= 0 &&
         key->go_page < s_page_count) {
-        /* Rebuilding the grid needs the display lock, so defer the switch
-           to the USB task instead of doing it inside this LVGL callback. */
-        s_pending_page = key->go_page;
+        /* When a host is attached it also receives the press and sends a page
+           message for the same tap. Switching here as well would flip the
+           page twice - that double rebuild is the flicker people see.
+           Local switching stays available for a standalone board. */
+        if (!s_host_attached) {
+            s_pending_page = key->go_page;
+        }
     }
 }
 
@@ -561,6 +593,17 @@ bool deck_ui_active(void)
 {
     return s_active;
 }
+// 主机握手成功后调用。挂上主机后翻页由主机下发，固件不再本地切页。
+void deck_ui_set_host_attached(bool attached)
+{
+    s_host_attached = attached;
+
+    if (!attached) {
+        /* 主机断开后恢复本地翻页能力 */
+        s_pending_page = -1;
+    }
+}
+
 void deck_ui_set_label_font(const lv_font_t *font)
 {
     if (font == s_label_font) {

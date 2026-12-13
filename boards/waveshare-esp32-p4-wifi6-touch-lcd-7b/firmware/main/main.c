@@ -257,6 +257,12 @@ static void handle_host_message(const char *line, size_t length)
             send_error(bsp_display_status());
         } else {
             deck_protocol_clear_overlays();
+
+            /* A host now owns page switching: it sends a page message for the
+               same tap. Letting the firmware switch locally too would flip the
+               page twice and show as a flicker. */
+            deck_ui_set_host_attached(true);
+
             update_connection_label(
                 active_link == STREAM32_LINK_USB
                     ? "USB 2.0 connected to Stream32"
