@@ -55,20 +55,33 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # pnpm must be installed before setup-node, because setup-node's
+      # pnpm cache lookup shells out to pnpm itself.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      # --ignore-scripts: pnpm 10+ blocks dependency install scripts and in CI
+      # that block is a hard error. esbuild ships its binary as an optional
+      # dependency, so nothing here actually needs a postinstall hook.
+      - name: Install desktop tooling
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       # The config page is bundled by esbuild before the Go build embeds it.
       - name: Build the config page
         working-directory: desktop
         run: |
-          npm ci --ignore-scripts
           node tools/generate-icon-names.js
-          npx esbuild src/renderer/renderer.js --bundle --platform=browser \
+          pnpm exec esbuild src/renderer/renderer.js --bundle --platform=browser \
             --format=iife --target=chrome120 \
             --outfile=src/renderer/renderer.bundle.js
 
@@ -76,7 +89,6 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-          cache-dependency-path: desktop/shell-go/go.sum
 
       # Cross-compiles all four targets from one runner; no CGO, so no
       # per-platform toolchain is needed.
