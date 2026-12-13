@@ -1221,6 +1221,31 @@ class DeckController {
       ?.focus();
   }
 
+  // 把「当前设备 + 当前配置组 + 当前页」直接刷到板子上。
+  //
+  // 这是一条独立的、无状态的路径：不依赖 runtime 的会话/同步状态机，
+  // 每次调用都完整下发 page -> layout -> page，所以切配置组、切页面
+  // 都能立刻看到正确内容，也不会出现「等下一次翻页才对」。
+  async applyCurrentTarget() {
+    const deviceId = this.selectedDeviceId;
+    const profileId = this.selectedProfileId();
+
+    if (!deviceId || !profileId) {
+      return;
+    }
+
+    const page = Number.isInteger(this.selectedPage)
+      ? this.selectedPage
+      : (this.selectedProfile()?.activePage ?? 0);
+
+    try {
+      await this.api.applyTarget(deviceId, profileId, page);
+      this.setSyncStatus('已同步到板子。', 'ready');
+    } catch (error) {
+      this.setSyncStatus(`同步到板子失败: ${error.message}`, 'error');
+    }
+  }
+
   async runProfileOperation(operation, { onError } = {}) {
     if (!this.selectedDeviceId) {
       return false;
@@ -1249,7 +1274,15 @@ class DeckController {
       this.renderAll();
 
       if (activeProfileChanged) {
-        this.runtime.scheduleSync(deviceId, 0);
+        // 直接按新配置组的当前页刷板子。
+        //
+        // 不再走 runtime.scheduleSync：那套状态机在切换中途会放弃同步并
+        // 留下 committedProfileId / profileInputBlocked 的残留状态，导致
+        // 「切了配置组，板子还是上一组画面，要再点一次翻页才对」。
+        // applyTarget 是一条无状态的幂等路径：page -> layout -> page。
+        this.applyCurrentTarget().catch((error) => {
+          this.setSyncStatus(`同步到板子失败: ${error.message}`, 'error');
+        });
       }
       return true;
     } catch (error) {
@@ -2143,11 +2176,15 @@ class DeckController {
         String(index === this.selectedPage),
       );
       tab.addEventListener('click', () => {
-        this.runtime.switchDevicePage(
-          this.selectedDeviceId,
-          index,
-          this.selectedProfileId(),
-        ).catch((error) => {
+        // 直接走无状态的应用路径，不再经过 runtime.switchDevicePage。
+        // 后者会在 profileInputBlocked 为 true 时抛
+        // "The device profile is still syncing."，而那个标志在切换配置组
+        // 中途放弃同步后不会被复位 —— 于是每次切页都报错。
+        this.selectedPage = index;
+        this.selectedKey = null;
+        this.renderAll();
+
+        this.applyCurrentTarget().catch((error) => {
           this.setSyncStatus(`Could not select the page: ${error.message}`, 'error');
         });
       });

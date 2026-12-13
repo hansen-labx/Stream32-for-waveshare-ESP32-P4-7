@@ -42,6 +42,9 @@ extern esp_err_t bsp_touch_set_calibration(
 #define DECK_LINE_CAPACITY 128
 #define DECK_DEFAULT_IDLE_SECONDS 600
 #define DECK_OVERLAY_LEASE_MS 30000
+/* A press whose RELEASED never arrives must not wedge the gesture guard.
+   Longer than any normal tap, shorter than the gap between two taps. */
+#define DECK_GESTURE_STALE_MS 400
 
 typedef struct {
     bool used;
@@ -91,6 +94,7 @@ static bool s_host_attached;
    while the finger is held). Reset on release and on screen-level
    release, so a gesture that ends outside the key cannot wedge it. */
 static bool s_gesture_down;
+static int64_t s_gesture_down_ms;
 static uint32_t s_idle_timeout_ms =
     DECK_DEFAULT_IDLE_SECONDS * 1000;
 static int64_t s_last_activity_ms;
@@ -214,13 +218,21 @@ static void key_event_handler(lv_event_t *event)
        The guard must be about the gesture, not the key: a per-key flag made
        the first tap get swallowed whenever another key's release had not been
        seen yet. s_gesture_down is cleared on release, so the next press - on
-       any key - always reports. */
+       any key - always reports.
+
+       RELEASED does not always arrive (a finger that slides off the key never
+       gets one), which would leave the guard stuck and swallow the *next*
+       tap - that is the "first press does nothing, second one works" symptom.
+       So the guard also expires on its own after a short window. */
     if (code == LV_EVENT_PRESSED) {
-        if (s_gesture_down) {
+        const int64_t now = now_ms();
+
+        if (s_gesture_down && now - s_gesture_down_ms < DECK_GESTURE_STALE_MS) {
             return;
         }
 
         s_gesture_down = true;
+        s_gesture_down_ms = now;
     } else {
         s_gesture_down = false;
     }

@@ -1362,6 +1362,14 @@ class DeckRuntime {
         }
 
         if (this.getSelectedProfileId(deviceId) !== profileId) {
+          // The user picked a different profile mid-sync. Abandon this one and
+          // let the caller re-run for the new profile. committedProfileId must
+          // be cleared here: leaving it pointing at the old profile made every
+          // later page/layout push think the old profile was still the live
+          // one, which is why the board kept showing the previous profile
+          // after a switch.
+          session.committedProfileId = null;
+          session.profileInputBlocked = true;
           this.syncRunning.set(deviceId, 'again');
           return;
         }

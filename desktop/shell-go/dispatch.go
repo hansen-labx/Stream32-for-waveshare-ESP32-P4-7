@@ -161,6 +161,14 @@ func (s *server) dispatch(method string, args []any) (any, error) {
 		setActiveTarget(stringArg(args, 0), stringArg(args, 1), intArg(args, 2, 0))
 		return map[string]any{"ok": true}, nil
 
+	case "applyTarget":
+		// 直接按「配置组的某一页」刷板子，绕开前端那套同步状态机。
+		return s.applyTarget(
+			stringArg(args, 0),
+			stringArg(args, 1),
+			intArg(args, 2, 0),
+		)
+
 	// ── 串口 ────────────────────────────────────────────────────────────
 	//
 	// 页面沿用 Electron 的两段式调用：先 selectSerialPort(id, '') 要列表，
